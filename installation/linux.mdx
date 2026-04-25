@@ -1,0 +1,127 @@
+---
+title: "Install MCSManager on Linux"
+description: "Install MCSManager on Ubuntu, CentOS, Debian, or Arch Linux using a one-line script or step-by-step manual setup with Node.js and systemd."
+---
+
+MCSManager runs on Linux as two systemd services: `mcsm-web` (the web panel on port 23333) and `mcsm-daemon` (the process manager on port 24444). The one-line installer handles everything automatically. If your environment requires more control, the manual steps below walk through each stage.
+
+<Tabs>
+  <Tab title="One-line installer">
+    ## One-line installer
+
+    Run the following command as root. The script downloads Node.js and MCSManager, installs them to `/opt/mcsmanager/`, and registers both services with systemd.
+
+    ```bash
+    sudo su -c "wget -qO- https://script.mcsmanager.com/setup.sh | bash"
+    ```
+
+    **Supported distributions:** Ubuntu, CentOS, Debian, Arch Linux
+
+    After the script finishes, start the panel:
+
+    ```bash
+    systemctl start mcsm-{web,daemon}
+    ```
+
+    Open `http://<your-server-ip>:23333/` in a browser and create your admin account.
+  </Tab>
+
+  <Tab title="Manual installation">
+    ## Manual installation
+
+    Use these steps if the one-line installer does not work in your environment, or if you need full control over where files are placed.
+
+    <Steps>
+      <Step title="Navigate to the installation directory">
+        ```bash
+        cd /opt/
+        ```
+      </Step>
+
+      <Step title="Install Node.js (if not already installed)">
+        Download and extract the Node.js binary, then add it to your system path.
+
+        ```bash
+        wget https://nodejs.org/dist/v20.11.0/node-v20.11.0-linux-x64.tar.xz
+        tar -xvf node-v20.11.0-linux-x64.tar.xz
+
+        ln -s /opt/node-v20.11.0-linux-x64/bin/node /usr/bin/node
+        ln -s /opt/node-v20.11.0-linux-x64/bin/npm /usr/bin/npm
+        ```
+
+        <Tip>
+          Node.js v16.20.2 or higher is required. Using the latest LTS version is recommended for best compatibility.
+        </Tip>
+      </Step>
+
+      <Step title="Create the MCSManager directory and download the release">
+        ```bash
+        mkdir /opt/mcsmanager/
+        cd /opt/mcsmanager/
+
+        wget https://github.com/MCSManager/MCSManager/releases/latest/download/mcsmanager_linux_release.tar.gz
+        tar -zxf mcsmanager_linux_release.tar.gz
+        ```
+      </Step>
+
+      <Step title="Install dependencies">
+        ```bash
+        chmod 775 install.sh
+        ./install.sh
+        ```
+      </Step>
+
+      <Step title="Start the daemon and web services">
+        Open two terminal windows (or use `screen` or `tmux`) and run one command in each:
+
+        ```bash
+        # Terminal 1 — start the daemon
+        ./start-daemon.sh
+        ```
+
+        ```bash
+        # Terminal 2 — start the web panel
+        ./start-web.sh
+        ```
+
+        <Warning>
+          These commands do **not** register MCSManager as a system service. The panel stops when the terminal session ends. Use `screen` or `tmux` to keep it running, or refer to the official documentation to set up systemd units.
+        </Warning>
+      </Step>
+
+      <Step title="Access the panel">
+        Open the following URL in a browser, replacing `<public IP>` with your server's actual IP address:
+
+        ```
+        http://<public IP>:23333/
+        ```
+
+        The web interface automatically detects and connects to the local daemon in most cases.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Managing the panel with systemd
+
+When installed via the one-line script, MCSManager registers as systemd services. Use these commands to control it:
+
+```bash
+systemctl start mcsm-{web,daemon}    # Start the panel
+systemctl stop mcsm-{web,daemon}     # Stop the panel
+systemctl restart mcsm-{web,daemon}  # Restart after configuration changes
+systemctl status mcsm-web            # Check the web service status
+systemctl status mcsm-daemon         # Check the daemon status
+```
+
+## Default ports
+
+| Service    | Default port | Purpose                          |
+| ---------- | ------------ | -------------------------------- |
+| Web panel  | `23333`      | Browser access and API           |
+| Data port  | `23334`      | File transfers                   |
+| Daemon     | `24444`      | Instance and process management  |
+
+<Note>
+  Open ports `23333` and `24444` in your firewall or cloud security group so the panel and daemon can communicate properly.
+</Note>

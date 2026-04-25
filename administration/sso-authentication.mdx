@@ -1,0 +1,145 @@
+---
+title: "Set up SSO login for MCSManager"
+description: "Configure OpenID Connect or OAuth 2.0 SSO so users authenticate via an external identity provider, with SSO-only mode and auto-redirect options."
+---
+
+Single Sign-On (SSO) lets your users authenticate with MCSManager through an external identity provider (IdP) — such as Keycloak, Authentik, Auth0, GitHub, or any standard OIDC/OAuth 2.0 provider — instead of a local username and password. Once SSO is configured, users click a single button on the login page to be redirected to your IdP, authenticate there, and return to MCSManager already logged in.
+
+All SSO settings live under **Settings** → **SSO / OpenID Connect** and are accessible only to administrators.
+
+## Supported protocols
+
+MCSManager supports two SSO protocols:
+
+- **OpenID Connect (OIDC)** — built on OAuth 2.0, adds a standard identity layer. Use this for providers that publish an OIDC discovery document (most modern IdPs).
+- **OAuth 2.0** — use this for providers that support OAuth 2.0 but do not provide OIDC discovery (e.g., some social login providers or custom OAuth servers).
+
+## Global SSO settings
+
+These settings apply regardless of which protocol you choose:
+
+| Setting | Description |
+|---------|-------------|
+| **SSO enabled** | Master switch — turn this on after filling in the provider-specific fields |
+| **Provider name** | The label shown on the login page button (e.g., "Log in with Keycloak") |
+| **SSO-only mode** | Disables password login entirely; users can only authenticate via SSO |
+| **Auto-redirect** | Automatically sends users to the IdP on the login page without showing the login form |
+| **Client ID** | Your application's client ID registered with the IdP |
+| **Client secret** | The corresponding client secret |
+| **Callback URL** | The URL the IdP redirects users back to after authentication (must use `http://` or `https://`) |
+| **Scopes** | Space-separated OAuth scopes to request (e.g., `openid profile email`) |
+
+<Warning>
+Enabling **SSO-only mode** immediately blocks all password-based logins, including your admin account. Ensure your admin account is bound to the SSO provider before enabling this mode, or you will be locked out.
+</Warning>
+
+<Note>
+**Auto-redirect** is convenient for panels where all users come from a single organization, but it removes the ability to log in with a local account from the login page. Admins can still navigate directly to the login form by adding `?local=1` to the login URL.
+</Note>
+
+## Protocol configuration
+
+<Tabs>
+  <Tab title="OpenID Connect (OIDC)">
+    OIDC is the recommended option for most identity providers. The panel automatically discovers endpoint URLs from the provider's OIDC discovery document.
+
+    **Required fields:**
+
+    | Setting | Description |
+    |---------|-------------|
+    | **Issuer URL** | The base URL of your OIDC provider (e.g., `https://auth.example.com/realms/myrealm`). Must start with `https://` or `http://`. |
+    | **Client ID** | Your registered application's client ID |
+    | **Client secret** | Your registered application's client secret |
+
+    The panel fetches the OIDC discovery document from `<issuer>/.well-known/openid-configuration` to locate the authorization, token, and userinfo endpoints automatically. The issuer URL is validated against the IdP when you save settings.
+
+    **Example providers:**
+
+    - **Keycloak**: Issuer URL is `https://<host>/realms/<realm-name>`
+    - **Authentik**: Issuer URL is `https://<host>/application/o/<app-slug>/`
+    - **Auth0**: Issuer URL is `https://<tenant>.auth0.com/`
+    - **Google**: Issuer URL is `https://accounts.google.com`
+
+    <Note>
+    When you change the Issuer URL, all existing SSO account bindings are automatically removed. Users will need to re-bind their accounts on next login.
+    </Note>
+  </Tab>
+  <Tab title="OAuth 2.0">
+    Use OAuth 2.0 mode for providers that do not support OIDC discovery. You must supply each endpoint URL manually.
+
+    **Required fields:**
+
+    | Setting | Description |
+    |---------|-------------|
+    | **Authorize URL** | The IdP's authorization endpoint (e.g., `https://provider.example.com/oauth/authorize`) |
+    | **Token URL** | The IdP's token exchange endpoint |
+    | **Userinfo URL** | The endpoint that returns the authenticated user's profile data |
+    | **User ID field** | The JSON field name in the userinfo response that uniquely identifies the user (default: `id`) |
+    | **Client ID** | Your registered application's client ID |
+    | **Client secret** | Your registered application's client secret |
+
+    All URLs must use `http://` or `https://`.
+
+    The **User ID field** is the key the panel uses to uniquely identify users across sessions. Choose a field that is stable and unique — typically `id`, `sub`, or `user_id` depending on your provider's userinfo response format.
+
+    <Note>
+    Changing the Userinfo URL or User ID field invalidates all existing SSO bindings. Users will need to re-bind their accounts after you save these changes.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Enabling SSO step by step
+
+<Steps>
+  <Step title="Register MCSManager with your identity provider">
+    Create an OAuth application or OIDC client in your IdP. Set the redirect/callback URI to your panel's callback URL: `https://<your-panel-host>/auth/sso/callback` (or the custom callback URL you plan to set).
+  </Step>
+  <Step title="Choose the protocol">
+    In **Settings** → **SSO**, select either **OpenID Connect** or **OAuth 2.0** from the protocol dropdown.
+  </Step>
+  <Step title="Fill in the provider fields">
+    Enter your Issuer URL (OIDC) or the three endpoint URLs (OAuth 2.0), along with the Client ID, Client Secret, Callback URL, and any required scopes.
+  </Step>
+  <Step title="Set the provider name">
+    Enter a short label for the login button, such as "Log in with Keycloak" or "Log in with Company SSO".
+  </Step>
+  <Step title="Enable SSO">
+    Toggle **SSO enabled** to on and click **Save**. The panel validates your configuration with the IdP before saving.
+  </Step>
+  <Step title="Test the login flow">
+    Open the login page in a private/incognito browser window and click the SSO button. Verify the redirect, authentication, and return flow works end to end before enabling SSO-only mode.
+  </Step>
+</Steps>
+
+## Account binding
+
+The first time a user logs in via SSO, their SSO identity must be linked to an MCSManager account. The panel handles this automatically:
+
+1. The user completes authentication with the IdP.
+2. If the IdP identity is not yet linked to any account, the panel shows a **bind** page.
+3. The user enters their existing MCSManager username and password (and 2FA code if enabled) to link the accounts.
+4. On all subsequent SSO logins, the user is authenticated directly without the bind step.
+
+Users who are already logged in to the panel can also bind their account to SSO from their **Account Settings** page, without needing to re-enter their password.
+
+## Two-factor authentication with SSO
+
+SSO login and TOTP two-factor authentication can coexist. During the account binding step, if the MCSManager account has 2FA enabled, the user must supply a valid TOTP code in addition to their password. After binding, subsequent SSO logins bypass the TOTP prompt — authentication is handled entirely by the IdP.
+
+<Tip>
+If your IdP already enforces MFA for all users, you may not need to enable MCSManager's built-in TOTP. Use whichever layer is appropriate for your security requirements.
+</Tip>
+
+## Admin: unbinding SSO from a user
+
+If a user loses access to their IdP account or needs their SSO link reset, an administrator can remove the binding:
+
+1. Go to **Users** and open the affected user's profile.
+2. Click **Unbind SSO**.
+3. Confirm the action.
+
+The user's account remains active. On next login, they will go through the bind flow again (or use password login if SSO-only mode is not enabled).
+
+<Warning>
+If **SSO-only mode** is active and a user's SSO binding is removed, they will not be able to log in until the binding is restored or SSO-only mode is disabled.
+</Warning>

@@ -1,0 +1,54 @@
+---
+title: "Install MCSManager on Windows"
+description: "Install MCSManager on Windows by downloading the release ZIP, extracting it, and running start.bat to launch the web panel and daemon together."
+---
+
+MCSManager ships as a self-contained Windows package. No separate Node.js installation or build step is required — download the archive, extract it, and run a single batch file.
+
+<Steps>
+  <Step title="Download the Windows release">
+    Download the latest integrated release archive from the official distribution URL:
+
+    ```
+    https://download.mcsmanager.com/mcsmanager_windows_release.zip
+    ```
+
+    Save it to a folder of your choice, for example `C:\mcsmanager`.
+  </Step>
+
+  <Step title="Extract the archive">
+    Right-click the downloaded `.zip` file and select **Extract All**, or use any archive tool such as 7-Zip. Extract the contents into your chosen installation folder.
+  </Step>
+
+  <Step title="Launch MCSManager">
+    Inside the extracted folder, double-click **`start.bat`**.
+
+    This starts both the web panel and the daemon process together in a single step.
+
+    <Note>
+      Keep the terminal window that `start.bat` opens running. Closing it will stop MCSManager.
+    </Note>
+  </Step>
+
+  <Step title="Open the web panel">
+    Open a browser and navigate to:
+
+    ```
+    http://localhost:23333/
+    ```
+
+    On first launch, you are prompted to create an administrator account. Enter a username and strong password to complete setup.
+  </Step>
+</Steps>
+
+## Default ports
+
+| Service   | Default port | Purpose                         |
+| --------- | ------------ | ------------------------------- |
+| Web panel | `23333`      | Browser access and API          |
+| Data port | `23334`      | File transfers                  |
+| Daemon    | `24444`      | Instance and process management |
+
+<Tip>
+  If Windows Defender Firewall prompts you to allow network access when starting MCSManager, click **Allow access** so the panel can communicate with the daemon and be reached from other machines on your network.
+</Tip>

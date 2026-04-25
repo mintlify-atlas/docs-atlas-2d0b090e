@@ -1,0 +1,160 @@
+---
+title: "Configure a reverse proxy for the MCSManager panel"
+description: "Set up Nginx or Apache as a reverse proxy in front of MCSManager, configure real IP forwarding, URL prefixes, CORS, and data port routing."
+---
+
+Running MCSManager behind a reverse proxy lets you consolidate multiple services on port 80 or 443, terminate SSL at the proxy layer, and expose a clean URL to end users. The panel includes built-in settings to make it aware that it operates behind a proxy.
+
+## Panel reverse proxy settings
+
+These settings live in the panel's system configuration (accessible under **Panel Settings**):
+
+| Setting | Default | Description |
+|---|---|---|
+| `reverseProxyMode` | `false` | Enable when the panel is behind a proxy. Adjusts how the panel reads client IP addresses. |
+| `reverseProxyHeader` | `"X-Real-IP"` | The HTTP header your proxy uses to forward the client's real IP. |
+| `prefix` | `""` | URL path prefix if the panel is mounted at a sub-path, e.g. `/mcsm`. |
+| `crossDomain` | `false` | Allow cross-origin (CORS) requests. Enable only if your frontend is served from a different origin. |
+| `forwardType` | `1` | Controls how distributed daemon traffic is forwarded through the proxy. |
+
+Enable `reverseProxyMode` whenever you put Nginx, Apache, Caddy, or any other proxy in front of the panel. Without it, the panel logs incorrect client IPs and rate-limiting may not work properly.
+
+## Data transfer port
+
+In addition to the main HTTP port (`23333`), the panel uses a secondary port for file transfers and certain streaming operations:
+
+| Setting | Default | Description |
+|---|---|---|
+| `dataPort` | `23334` | Port used for data transfers. Must also be proxied or opened in your firewall. |
+
+If you proxy only port 23333 and leave 23334 unproxied, direct clients will still reach the data port on the host. Proxy both ports for a fully enclosed setup.
+
+## Nginx configuration
+
+<Tabs>
+  <Tab title="Nginx">
+
+```nginx
+server {
+    listen 80;
+    server_name mcsm.example.com;
+
+    # Redirect HTTP to HTTPS (recommended)
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name mcsm.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/mcsm.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mcsm.example.com/privkey.pem;
+
+    # Main panel (port 23333)
+    location / {
+        proxy_pass         http://127.0.0.1:23333;
+        proxy_http_version 1.1;
+
+        # WebSocket support (required for real-time terminal)
+        proxy_set_header   Upgrade    $http_upgrade;
+        proxy_set_header   Connection "upgrade";
+
+        # Forward real client IP
+        proxy_set_header   X-Real-IP        $remote_addr;
+        proxy_set_header   X-Forwarded-For  $proxy_add_x_forwarded_for;
+        proxy_set_header   Host             $host;
+
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # Data transfer port (23334)
+    location /upload {
+        proxy_pass         http://127.0.0.1:23334;
+        proxy_http_version 1.1;
+        proxy_set_header   X-Real-IP  $remote_addr;
+        proxy_set_header   Host       $host;
+
+        client_max_body_size 0;
+        proxy_read_timeout   3600s;
+    }
+}
+```
+
+  </Tab>
+  <Tab title="Apache">
+
+```apache
+<VirtualHost *:80>
+    ServerName mcsm.example.com
+    Redirect permanent / https://mcsm.example.com/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName mcsm.example.com
+
+    SSLEngine on
+    SSLCertificateFile    /etc/letsencrypt/live/mcsm.example.com/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/mcsm.example.com/privkey.pem
+
+    # Required modules: mod_proxy, mod_proxy_http, mod_proxy_wstunnel, mod_rewrite
+
+    # Main panel (port 23333)
+    ProxyPreserveHost On
+    ProxyRequests     Off
+
+    # WebSocket upgrade (real-time terminal)
+    RewriteEngine on
+    RewriteCond %{HTTP:Upgrade} websocket [NC]
+    RewriteCond %{HTTP:Connection} upgrade  [NC]
+    RewriteRule ^/?(.*) "ws://127.0.0.1:23333/$1" [P,L]
+
+    ProxyPass        / http://127.0.0.1:23333/
+    ProxyPassReverse / http://127.0.0.1:23333/
+
+    # Forward real client IP
+    RequestHeader set X-Real-IP %{REMOTE_ADDR}s
+
+    # Data transfer port (23334)
+    ProxyPass        /upload http://127.0.0.1:23334/upload
+    ProxyPassReverse /upload http://127.0.0.1:23334/upload
+</VirtualHost>
+```
+
+  </Tab>
+</Tabs>
+
+## WebSocket requirement
+
+The panel uses WebSocket connections for the real-time terminal. Your proxy **must** be configured to pass the `Upgrade` and `Connection` headers, otherwise terminal sessions will fail to establish. The Nginx example above includes the required directives. In Apache, you need `mod_proxy_wstunnel` enabled.
+
+## URL prefix configuration
+
+If you serve the panel at a sub-path (for example, `https://example.com/mcsm/`), set the `prefix` field in Panel Settings to match:
+
+```text
+prefix: /mcsm
+```
+
+Your proxy should strip or preserve the prefix consistently. With Nginx:
+
+```nginx
+location /mcsm/ {
+    proxy_pass http://127.0.0.1:23333/;
+    ...
+}
+```
+
+## Real IP forwarding
+
+When `reverseProxyMode` is enabled, the panel reads the client IP from the header named in `reverseProxyHeader` (default `X-Real-IP`). Ensure your proxy always sets this header and that the panel server is not directly reachable from external traffic — otherwise clients could spoof the header.
+
+If your proxy stack uses `X-Forwarded-For` instead, change `reverseProxyHeader` to `X-Forwarded-For`. The panel reads the first value in the list.
+
+## CORS
+
+Set `crossDomain` to `true` only if your frontend is hosted on a different origin than the panel API. In most self-hosted setups the frontend and API share the same origin, so this should remain `false`.
+
+## Forward type
+
+The `forwardType` setting controls how the Web Panel forwards traffic to connected daemon nodes in a distributed setup. The default value of `1` is appropriate for most deployments. See [distributed architecture](/advanced/distributed-architecture) for details on how the panel and daemon communicate.

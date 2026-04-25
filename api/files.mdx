@@ -1,0 +1,693 @@
+---
+title: "File manager API endpoints — MCSManager"
+description: "Browse, read, write, upload, download, copy, move, compress, and delete files inside MCSManager game server instances via the file manager REST API."
+---
+
+The File Manager API exposes operations on the filesystem of a specific game server instance. Every endpoint under the `/files/` prefix requires both a `daemonId` and a `uuid` query parameter to identify the target instance. A middleware layer runs before all handlers and enforces two access controls:
+
+1. **Instance access** — the authenticated user must have been granted access to the specified instance (checked against the user's instance list).
+2. **File manager permission** — if the panel's global `canFileManager` setting is `false`, only Admin users (permission level `10`) can use these endpoints.
+
+All file paths passed in query parameters or request bodies are relative to the instance's working directory (`cwd`).
+
+---
+
+## GET /files/status
+
+Get filesystem status information for an instance, including available disk information. Non-admin users receive a filtered response with the disk detail omitted.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Response
+
+<ResponseField name="instanceFileDir" type="string">
+  Absolute path to the instance's working directory on the daemon host.
+</ResponseField>
+
+<ResponseField name="disk" type="object">
+  Disk usage information. Only returned for Admin users.
+
+  <Expandable title="disk fields">
+    <ResponseField name="used" type="number">
+      Used disk space in bytes.
+    </ResponseField>
+    <ResponseField name="total" type="number">
+      Total disk capacity in bytes.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/files/status?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "instanceFileDir": "/opt/mcsmanager/data/a1b2c3...",
+  "disk": {
+    "used": 2147483648,
+    "total": 107374182400
+  }
+}
+```
+
+---
+
+## GET /files/list
+
+List files and directories inside a specified path within the instance's working directory. Supports pagination and optional filename filtering.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+<ParamField query="target" type="string" required>
+  Path to list, relative to the instance's working directory. Use `.` or an empty string for the root.
+</ParamField>
+
+<ParamField query="page" type="number" required>
+  Page number (0-indexed, minimum `0`).
+</ParamField>
+
+<ParamField query="page_size" type="number" required>
+  Number of entries per page (maximum `100`).
+</ParamField>
+
+<ParamField query="file_name" type="string">
+  Optional filename substring filter applied to results.
+</ParamField>
+
+### Response
+
+<ResponseField name="items" type="object[]">
+  Array of file and directory entries on the current page.
+
+  <Expandable title="file entry fields">
+    <ResponseField name="name" type="string">
+      Filename or directory name.
+    </ResponseField>
+    <ResponseField name="size" type="number">
+      File size in bytes. `0` for directories.
+    </ResponseField>
+    <ResponseField name="time" type="string">
+      Last modification timestamp.
+    </ResponseField>
+    <ResponseField name="type" type="number">
+      Entry type: `0` = file, `1` = directory.
+    </ResponseField>
+    <ResponseField name="mode" type="number">
+      Unix file permission bits (e.g., `644`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="page" type="number">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="pageSize" type="number">
+  Results per page.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total number of entries in the target directory.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/files/list?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&target=.&page=0&page_size=50" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "items": [
+    { "name": "server.jar", "size": 42000000, "time": "2024-05-01T12:00:00.000Z", "type": 0, "mode": 644 },
+    { "name": "world", "size": 0, "time": "2024-05-10T08:30:00.000Z", "type": 1, "mode": 755 }
+  ],
+  "page": 0,
+  "pageSize": 50,
+  "total": 2
+}
+```
+
+---
+
+## PUT /files/
+
+Read or update the text content of a file within the instance's working directory. When a `text` field is provided in the body the file is written (updated); when `text` is omitted the current file content is returned.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="target" type="string" required>
+  Path to the file, relative to the instance's working directory.
+</ParamField>
+
+<ParamField body="text" type="string">
+  New text content to write to the file. When provided the file is overwritten with this content. When omitted the current file content is returned.
+</ParamField>
+
+### Response
+
+When reading: returns the file content as a string.  
+When writing: returns `true` on success.
+
+```bash
+# Write a file
+curl -X PUT "https://panel.example.com/api/files/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"target": "server.properties", "text": "max-players=20\nmotd=My Server"}'
+```
+
+```bash
+# Read a file (omit text field)
+curl -X PUT "https://panel.example.com/api/files/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"target": "server.properties"}'
+```
+
+---
+
+## POST /files/touch
+
+Create a new empty file at the specified path within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="target" type="string" required>
+  Path of the new file to create, relative to the instance's working directory.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X POST "https://panel.example.com/api/files/touch?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"target": "new-config.txt"}'
+```
+
+---
+
+## POST /files/mkdir
+
+Create a new directory (and any required parent directories) at the specified path within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="target" type="string" required>
+  Path of the new directory to create, relative to the instance's working directory.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X POST "https://panel.example.com/api/files/mkdir?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"target": "plugins/MyPlugin"}'
+```
+
+---
+
+## DELETE /files/
+
+Delete one or more files or directories within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="targets" type="string[]" required>
+  Array of paths to delete, relative to the instance's working directory. Directories are deleted recursively.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X DELETE "https://panel.example.com/api/files/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"targets": ["old-world", "crash-reports/latest.log"]}'
+```
+
+---
+
+## PUT /files/move
+
+Move or rename one or more files and directories within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="targets" type="object[]" required>
+  Array of move operations. Each element specifies a source and destination path.
+
+  <Expandable title="move operation fields">
+    <ParamField body="source" type="string" required>
+      Source path relative to the instance's working directory.
+    </ParamField>
+    <ParamField body="target" type="string" required>
+      Destination path relative to the instance's working directory.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X PUT "https://panel.example.com/api/files/move?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"targets": [{"source": "server.properties.bak", "target": "server.properties"}]}'
+```
+
+---
+
+## POST /files/copy
+
+Copy one or more files or directories within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="targets" type="object[]" required>
+  Array of copy operations. Each element specifies a source and destination path.
+
+  <Expandable title="copy operation fields">
+    <ParamField body="source" type="string" required>
+      Source path relative to the instance's working directory.
+    </ParamField>
+    <ParamField body="target" type="string" required>
+      Destination path relative to the instance's working directory.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X POST "https://panel.example.com/api/files/copy?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"targets": [{"source": "world", "target": "world_backup"}]}'
+```
+
+---
+
+## PUT /files/chmod
+
+Change the Unix file permissions of a single file or directory within the instance's working directory.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="target" type="string" required>
+  Path to the file or directory, relative to the instance's working directory.
+</ParamField>
+
+<ParamField body="chmod" type="number" required>
+  Unix permission mode as a decimal number (e.g., `755`, `644`).
+</ParamField>
+
+<ParamField body="deep" type="boolean" required>
+  When `true`, applies the permission change recursively to all contents of a directory.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X PUT "https://panel.example.com/api/files/chmod?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"target": "start.sh", "chmod": 755, "deep": false}'
+```
+
+---
+
+## PUT /files/chmod_batch
+
+Change the Unix file permissions of multiple files or directories in a single request. The request timeout scales with the number of targets (2 seconds per target, capped between 15 seconds and 5 minutes).
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="targets" type="string[]" required>
+  Array of paths to change permissions on, relative to the instance's working directory.
+</ParamField>
+
+<ParamField body="chmod" type="number" required>
+  Unix permission mode as a decimal number.
+</ParamField>
+
+<ParamField body="deep" type="boolean" required>
+  When `true`, applies the change recursively inside any directories in the targets list.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X PUT "https://panel.example.com/api/files/chmod_batch?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"targets": ["start.sh", "stop.sh"], "chmod": 755, "deep": false}'
+```
+
+---
+
+## POST /files/compress
+
+Compress or decompress files within the instance's working directory. Set `type` to `1` to compress (create an archive) or `2` to decompress (extract an archive).
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="source" type="string" required>
+  For compression: path of the output archive file to create.  
+  For decompression: path of the archive file to extract.
+</ParamField>
+
+<ParamField body="targets" type="string[]" required>
+  For compression: array of file/directory paths to include in the archive.  
+  For decompression: target directory path to extract files into.
+</ParamField>
+
+<ParamField body="type" type="number" required>
+  Operation type: `1` = compress (create archive), `2` = decompress (extract archive).
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Character encoding to use for filenames inside the archive (e.g., `utf-8`, `gbk`).
+</ParamField>
+
+### Response
+
+Returns `true` on success. This operation has no timeout enforced on the client side — large archives may take a long time.
+
+```bash
+# Compress files into an archive
+curl -X POST "https://panel.example.com/api/files/compress?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"source": "backup.zip", "targets": ["world", "plugins"], "type": 1, "code": "utf-8"}'
+```
+
+```bash
+# Extract an archive
+curl -X POST "https://panel.example.com/api/files/compress?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"source": "backup.zip", "targets": ["."], "type": 2, "code": "utf-8"}'
+```
+
+---
+
+## GET /files/download
+
+Request a time-limited download token for a file in the instance's working directory. The response contains a one-time `password` and the daemon's address. Use these to construct a direct download URL against the daemon.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+<ParamField query="file_name" type="string" required>
+  Path to the file to download, relative to the instance's working directory.
+</ParamField>
+
+### Response
+
+<ResponseField name="password" type="string">
+  One-time token authorizing the download. Pass as a query parameter to the daemon's download endpoint.
+</ResponseField>
+
+<ResponseField name="addr" type="string">
+  The daemon's full address (e.g., `192.168.1.10:24444`) to construct the download URL against.
+</ResponseField>
+
+<ResponseField name="remoteMappings" type="object[]">
+  Any configured address mappings that may rewrite the daemon address for external clients.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/files/download?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&file_name=world.zip" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "password": "one-time-token-value",
+  "addr": "192.168.1.10:24444",
+  "remoteMappings": []
+}
+```
+
+---
+
+## GET /files/upload
+
+Request a time-limited upload token for sending a file to a specific directory within the instance's working directory. The response contains a one-time `password` and the daemon's address. Use these to upload the file directly to the daemon.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+<ParamField query="upload_dir" type="string" required>
+  Target directory path relative to the instance's working directory where the uploaded file will be placed.
+</ParamField>
+
+### Response
+
+<ResponseField name="password" type="string">
+  One-time token authorizing the upload. Pass as a query parameter to the daemon's upload endpoint.
+</ResponseField>
+
+<ResponseField name="addr" type="string">
+  The daemon's full address to construct the upload URL against.
+</ResponseField>
+
+<ResponseField name="remoteMappings" type="object[]">
+  Configured address mappings for external clients.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/files/upload?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&upload_dir=plugins" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "password": "one-time-token-value",
+  "addr": "192.168.1.10:24444",
+  "remoteMappings": []
+}
+```
+
+---
+
+## POST /files/download_from_url
+
+Instruct the daemon to download a file from an external URL directly into the instance's working directory. The request returns a download ID immediately; the actual download happens asynchronously on the daemon.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="url" type="string" required>
+  The external URL for the daemon to download from.
+</ParamField>
+
+<ParamField body="file_name" type="string" required>
+  The filename (relative to the instance's working directory) where the downloaded content will be saved.
+</ParamField>
+
+### Response
+
+Returns a `downloadId` string that can be used to track the download progress (if a tracking endpoint is available).
+
+```bash
+curl -X POST "https://panel.example.com/api/files/download_from_url?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"url": "https://example.com/server.jar", "file_name": "server.jar"}'
+```
+
+```json
+"download-id-token-value"
+```

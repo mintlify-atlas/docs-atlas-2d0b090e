@@ -1,0 +1,149 @@
+---
+title: "MCSManager REST API overview"
+description: "Explore the MCSManager REST API: base URL, authentication methods, permission levels, error handling, and rate limiting for programmatic access."
+---
+
+The MCSManager REST API lets you manage game server instances, users, daemon nodes, files, and scheduled tasks programmatically. All endpoints are served by the Web Panel process and communicate over HTTP or HTTPS using JSON request and response bodies.
+
+## Base URL
+
+The panel runs on port `23333` by default. All API endpoints are relative to the panel's origin:
+
+```
+http://<your-panel-host>:23333
+```
+
+If you have configured SSL, use `https://` instead. If you are running behind a reverse proxy on a non-standard port or path prefix, adjust accordingly.
+
+<Note>
+  The default port is defined in the panel configuration as `httpPort: 23333`. If you changed it during setup, use the port you configured.
+</Note>
+
+## Content type
+
+All request bodies and response bodies use JSON. Set `Content-Type: application/json` on any request that includes a body.
+
+```bash
+Content-Type: application/json
+```
+
+## Authentication
+
+The API supports two authentication methods. Most endpoints require one or the other.
+
+| Method | How to authenticate |
+|---|---|
+| Session cookie | Log in via `POST /auth/login`, then include the session cookie and CSRF token on subsequent requests |
+| API key | Pass your API key in the `apikey` query parameter or the `X-Request-Api-Key` header |
+
+See the [Authentication](/api/authentication) page for full details, curl examples, and 2FA handling.
+
+## Permission levels
+
+Every MCSManager user has a numeric permission level stored on their account. The API enforces this level on every protected endpoint.
+
+| Role | Level | Description |
+|---|---|---|
+| Admin | `10` | Full access to all endpoints, including user management, daemon configuration, and panel settings |
+| User | `1` | Access to instances, files, and tasks the user has been explicitly assigned to |
+| Guest | `0` | No authenticated session |
+| Banned | `-1` | Account is banned; any active session is immediately terminated |
+
+Endpoints in this reference indicate the minimum permission level required. If you call an endpoint without the required level, the panel returns HTTP `403`.
+
+## How to read these docs
+
+Each endpoint page documents:
+
+- The HTTP method and path
+- Required permission level
+- Request parameters (query, body)
+- Example request and response
+
+All endpoints under `/auth` use the prefix `/auth`. All code examples assume the panel is reachable at `http://panel.example.com:23333`.
+
+## Error responses
+
+When a request fails, the panel returns an HTTP error status and a plain-text or JSON body describing the problem.
+
+| Status | Meaning |
+|---|---|
+| `403` | Access denied — missing session, invalid token, or insufficient permission level |
+| `500` | Server-side error, including request rate limit exceeded |
+
+A `403` response from a token check looks like:
+
+```json
+"The request is not an Ajax request."
+```
+
+A `403` from an API key check:
+
+```json
+"Unauthorized access using API key."
+```
+
+<Warning>
+  Error bodies may be plain strings, not JSON objects. Do not assume a `message` property is always present — check the raw string.
+</Warning>
+
+## Rate limiting
+
+The panel enforces two independent rate limits:
+
+**Per-session request limit** — For all non-admin sessions, the middleware allows a maximum of **8 requests per second** per session. Exceeding this returns HTTP `500`. This limit does not apply to admin-level (`10`) sessions.
+
+**Login IP ban** — When `loginCheckIp` is enabled (the default), the panel tracks failed login attempts per IP address. After more than 10 failed attempts from the same IP, that IP is blocked from logging in for **10 minutes**. This applies to `POST /auth/login` and `GET /auth/sso/authorize`.
+
+<Tip>
+  API key requests bypass the per-session rate limit check because they do not use session state. If you are building a high-frequency integration, prefer API key authentication.
+</Tip>
+
+## Example: check panel status
+
+This public endpoint requires no authentication and is useful for verifying connectivity:
+
+```bash
+curl http://panel.example.com:23333/auth/status
+```
+
+```json
+{
+  "versionChange": null,
+  "isInstall": true,
+  "language": "en_us",
+  "settings": {
+    "canFileManager": true,
+    "allowUsePreset": false,
+    "businessMode": false,
+    "businessId": null,
+    "allowChangeCmd": false,
+    "panelId": "...",
+    "ssoEnabled": false,
+    "ssoOnlyMode": false
+  }
+}
+```
+
+## API reference pages
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="lock" href="/api/authentication">
+    Session login, API key generation, 2FA, SSO, and logout flows.
+  </Card>
+  <Card title="Instances" icon="server" href="/api/instances">
+    Create, start, stop, and query game server instances.
+  </Card>
+  <Card title="Users" icon="users" href="/api/users">
+    Manage user accounts, permissions, and API keys.
+  </Card>
+  <Card title="Daemons" icon="network-wired" href="/api/daemons">
+    Connect and monitor remote daemon nodes.
+  </Card>
+  <Card title="Files" icon="folder-open" href="/api/files">
+    Browse, upload, download, and manage server files.
+  </Card>
+  <Card title="Schedules" icon="clock" href="/api/schedules">
+    Create and manage automated tasks for server instances.
+  </Card>
+</CardGroup>

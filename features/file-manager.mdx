@@ -1,0 +1,110 @@
+---
+title: "Browse and manage server files in MCSManager"
+description: "Upload, download, edit, compress, and organize game server files directly in the browser without SSH or FTP access to the daemon machine."
+---
+
+MCSManager includes a built-in file manager that lets you browse and manipulate server files directly from the panel. You can navigate directories, upload and download files, edit text files in the browser, create and delete items, and compress or extract archives—all without requiring direct SSH or FTP access to the server machine.
+
+## Access and permissions
+
+<Note>
+  Access to the file manager is controlled by the `canFileManager` setting in the panel's system configuration. When this setting is `false`, only administrators (permission level ≥ 10) can access file management routes. Regular users will receive a `403` error until the setting is re-enabled.
+</Note>
+
+Regardless of the global setting, a user must have the specific instance assigned to their account to access that instance's files. Administrators always have access to all instances.
+
+## Browsing the file tree
+
+The file manager displays the contents of an instance's working directory. Files and folders are listed with pagination support (up to 100 entries per page). You can navigate into subdirectories and filter entries by name.
+
+The file list is fetched via the `GET /files/list` API, which accepts:
+
+- `target` — the directory path to list (relative to the instance working directory)
+- `page` and `page_size` — for paginated navigation
+
+## Creating files and folders
+
+You can create empty files and directories directly from the file manager:
+
+| Action | API route | Description |
+|---|---|---|
+| Create file | `POST /files/touch` | Creates a new empty file at the specified path. |
+| Create folder | `POST /files/mkdir` | Creates a new directory at the specified path. |
+
+## Editing text files
+
+Text files can be edited directly in the browser using the built-in editor. The editor reads the file contents and saves changes back to the daemon.
+
+- **Read a file:** Fetched through the file list and process config endpoints.
+- **Save a file:** `PUT /files/` — submits the updated file content with the target path and the new text body.
+
+Operation logs are written when a file is saved, recording the operator's name, IP, and the file path.
+
+## Uploading files
+
+You can upload local files to any directory within an instance's working directory.
+
+<Steps>
+  <Step title="Request an upload token">
+    Send a request to `GET /files/upload` (or `POST /files/upload`) with the target `upload_dir`. The panel registers a temporary upload session with the daemon and returns a one-time password and the daemon's address.
+  </Step>
+  <Step title="Upload directly to the daemon">
+    Use the returned credentials to upload the file directly to the daemon's file upload endpoint. The file is written into the specified directory of the instance.
+  </Step>
+</Steps>
+
+You can also trigger a file download from a URL directly on the daemon side using `POST /files/download_from_url`, which accepts a `url` and `file_name`. The daemon fetches the remote file and saves it into the instance directory.
+
+## Downloading files
+
+To download a file from an instance:
+
+<Steps>
+  <Step title="Request a download token">
+    Call `GET /files/download` with the `file_name` parameter. The panel registers a temporary download session with the daemon and returns a one-time password and the daemon address.
+  </Step>
+  <Step title="Fetch from the daemon">
+    Use the returned credentials to download the file directly from the daemon over HTTP.
+  </Step>
+</Steps>
+
+## Moving and copying files
+
+| Action | API route | Description |
+|---|---|---|
+| Move / rename | `PUT /files/move` | Moves one or more files to a new location. Pass an array of `[source, destination]` pairs in the `targets` field. |
+| Copy | `POST /files/copy` | Copies files to a new location within the instance's directory. |
+
+## Deleting files
+
+Send a `DELETE /files/` request with a `targets` array containing the paths of the files or folders to remove. Deletion is permanent and logged with the operator's name and IP.
+
+<Warning>
+  File deletion cannot be undone. Deleted files are removed immediately from the daemon's filesystem without any trash or recovery mechanism.
+</Warning>
+
+## Compressing and decompressing archives
+
+The file manager supports creating and extracting ZIP archives through the `POST /files/compress` endpoint.
+
+| Parameter | Description |
+|---|---|
+| `source` | The destination path for the output archive (compress) or the archive to extract (decompress). |
+| `targets` | Array of file/folder paths to include when compressing. |
+| `type` | Operation type: compress or decompress. |
+| `code` | Character encoding to use for filenames inside the archive. |
+
+<Note>
+  Compression and decompression run as daemon-side operations. Large archives may take time to process. The request uses an unlimited timeout to support large files.
+</Note>
+
+## File permissions (chmod)
+
+On Linux-based daemon hosts, you can change file permissions directly from the panel:
+
+| Action | API route | Description |
+|---|---|---|
+| Set permission | `PUT /files/chmod` | Sets the Unix permission bits (e.g., `755`) for a single file or directory. |
+| Batch set permissions | `PUT /files/chmod_batch` | Applies permissions to multiple files or directories in one request. |
+
+Both endpoints accept a `deep` flag. When `true`, permissions are applied recursively to all contents of a directory.

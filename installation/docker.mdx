@@ -1,0 +1,102 @@
+---
+title: "Deploy MCSManager with Docker"
+description: "Run MCSManager as Docker containers using docker compose, with persistent volume mounts for data and logs and support for rootless Docker on Linux."
+---
+
+MCSManager publishes two Docker images: `githubyumao/mcsmanager-web` for the web panel and `githubyumao/mcsmanager-daemon` for the instance manager. Running both with `docker compose` is the recommended approach for containerized deployments.
+
+## Prerequisites
+
+- Docker Engine and the `docker compose` plugin (v2)
+- A directory on the host for persistent data, for example `/opt/mcsmanager`
+
+## Create the compose file
+
+Create a working directory, then write the following `docker-compose.yml` into it. Replace every occurrence of `<CHANGE_ME_TO_INSTALL_PATH>` with your actual installation directory (for example `/opt/mcsmanager`).
+
+```bash
+mkdir -p <CHANGE_ME_TO_INSTALL_PATH>
+cd <CHANGE_ME_TO_INSTALL_PATH>
+```
+
+```yml
+services:
+  web:
+    image: githubyumao/mcsmanager-web:latest
+    ports:
+      - "23333:23333"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - <CHANGE_ME_TO_INSTALL_PATH>/web/data:/opt/mcsmanager/web/data
+      - <CHANGE_ME_TO_INSTALL_PATH>/web/logs:/opt/mcsmanager/web/logs
+
+  daemon:
+    image: githubyumao/mcsmanager-daemon:latest
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - MCSM_DOCKER_WORKSPACE_PATH=<CHANGE_ME_TO_INSTALL_PATH>/daemon/data/InstanceData
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+      - <CHANGE_ME_TO_INSTALL_PATH>/daemon/data:/opt/mcsmanager/daemon/data
+      - <CHANGE_ME_TO_INSTALL_PATH>/daemon/logs:/opt/mcsmanager/daemon/logs
+      - /var/run/docker.sock:/var/run/docker.sock
+```
+
+### Volume mounts explained
+
+| Mount path (host)                                  | Purpose                                          |
+| -------------------------------------------------- | ------------------------------------------------ |
+| `<INSTALL_PATH>/web/data`                          | Panel configuration, user accounts, node list    |
+| `<INSTALL_PATH>/web/logs`                          | Web panel log files                              |
+| `<INSTALL_PATH>/daemon/data`                       | Instance files and server data                   |
+| `<INSTALL_PATH>/daemon/logs`                       | Daemon log files                                 |
+| `/var/run/docker.sock`                             | Docker socket so the daemon can manage containers|
+
+### Environment variables
+
+| Variable                        | Description                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `MCSM_DOCKER_WORKSPACE_PATH`    | Absolute path on the **host** where instance data is stored. Must match the volume mount path.      |
+| `DOCKER_HOST`                   | Override the Docker socket path. Required for rootless Docker (see below).                          |
+
+## Start the containers
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Both services start in the background. Open `http://<your-server-ip>:23333/` in a browser and create your admin account.
+
+## Rootless Docker on Linux
+
+If your Docker daemon runs in rootless mode, the socket is at `/run/user/<uid>/docker.sock` instead of `/var/run/docker.sock`. Update the daemon service in your compose file accordingly:
+
+```yml
+  daemon:
+    environment:
+      - MCSM_DOCKER_WORKSPACE_PATH=<CHANGE_ME_TO_INSTALL_PATH>/daemon/data/InstanceData
+      - DOCKER_HOST=unix:///run/user/1000/docker.sock
+    volumes:
+      - /etc/timezone:/etc/timezone:ro
+      - /etc/localtime:/etc/localtime:ro
+      - <CHANGE_ME_TO_INSTALL_PATH>/daemon/data:/opt/mcsmanager/daemon/data
+      - <CHANGE_ME_TO_INSTALL_PATH>/daemon/logs:/opt/mcsmanager/daemon/logs
+      - /run/user/1000/docker.sock:/run/user/1000/docker.sock
+```
+
+Replace `1000` with your actual user ID, which you can find by running `id -u`.
+
+## Connect the daemon node manually
+
+<Warning>
+  After a Docker installation, the web panel cannot automatically connect to the daemon. You must add the daemon as a node manually from within the panel.
+</Warning>
+
+When you first log in, the dashboard shows errors because the web service has not yet connected to the daemon. To fix this:
+
+1. Open the panel at `http://<your-server-ip>:23333/`.
+2. Navigate to **Node management** in the left sidebar.
+3. Click **Add node** and enter the daemon's address and port (`24444`).
+4. Save the node. The panel connects and the errors clear.

@@ -1,0 +1,410 @@
+---
+title: "User management API endpoints — MCSManager"
+description: "Create, delete, search, and configure MCSManager user accounts. Covers admin-only management routes and self-service endpoints for password, API keys, and 2FA."
+---
+
+The User API covers two sets of endpoints: Admin-only management operations such as creating and deleting accounts, and self-service operations that any authenticated user can perform on their own account. Both groups share the `/auth/` prefix. Endpoints that require a CSRF token must include the `X-Requested-With: XMLHttpRequest` header.
+
+---
+
+## POST /auth/
+
+Create a new user account. Fails if the username already exists or the password does not meet the complexity requirements enforced by the panel.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="username" type="string" required>
+  Login username for the new account. Must be unique across the panel.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the new account. Must satisfy the panel's password validation rules (minimum length and character requirements).
+</ParamField>
+
+<ParamField body="permission" type="number" required>
+  Permission level for the new account. `1` = regular User, `10` = Admin.
+</ParamField>
+
+### Response
+
+<ResponseField name="uuid" type="string">
+  UUID assigned to the newly created user.
+</ResponseField>
+
+<ResponseField name="userName" type="string">
+  The username of the new account.
+</ResponseField>
+
+<ResponseField name="permission" type="number">
+  The permission level of the new account.
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/auth/" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"username": "newplayer", "password": "S3cur3P@ss!", "permission": 1}'
+```
+
+```json
+{
+  "uuid": "a1b2c3d4e5f6...",
+  "userName": "newplayer",
+  "permission": 1
+}
+```
+
+---
+
+## DELETE /auth/
+
+Delete one or more user accounts by UUID. Removes the accounts and revokes all instance access granted to those users.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="body" type="string[]" required>
+  JSON array of user UUIDs to delete (the request body is the array itself, not a wrapper object).
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X DELETE "https://panel.example.com/api/auth/" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '["USER_UUID_1", "USER_UUID_2"]'
+```
+
+---
+
+## GET /auth/search
+
+Search and paginate user accounts. Returns sanitised user objects — `passWord` and `salt` fields are stripped from results.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="page" type="number" required>
+  Page number to retrieve (1-indexed, minimum `1`).
+</ParamField>
+
+<ParamField query="page_size" type="number" required>
+  Number of results per page (maximum `50`).
+</ParamField>
+
+<ParamField query="userName" type="string">
+  Optional partial username filter. The search uses a `LIKE %value%` match.
+</ParamField>
+
+<ParamField query="role" type="string">
+  Optional permission level filter. Pass `1` for users or `10` for admins.
+</ParamField>
+
+### Response
+
+<ResponseField name="page" type="number">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="pageSize" type="number">
+  Number of results per page.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total number of matching users.
+</ResponseField>
+
+<ResponseField name="data" type="object[]">
+  Array of user objects for the current page.
+
+  <Expandable title="user object fields">
+    <ResponseField name="uuid" type="string">
+      The user's unique identifier.
+    </ResponseField>
+    <ResponseField name="userName" type="string">
+      The user's login name.
+    </ResponseField>
+    <ResponseField name="permission" type="number">
+      The user's permission level (`1` = User, `10` = Admin).
+    </ResponseField>
+    <ResponseField name="registerTime" type="string">
+      Timestamp when the account was registered.
+    </ResponseField>
+    <ResponseField name="loginTime" type="string">
+      Timestamp of the last login.
+    </ResponseField>
+    <ResponseField name="instances" type="object[]">
+      List of instance access grants associated with this user.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/auth/search?page=1&page_size=20&userName=player" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "page": 1,
+  "pageSize": 20,
+  "total": 3,
+  "data": [
+    {
+      "uuid": "a1b2c3...",
+      "userName": "player1",
+      "permission": 1,
+      "registerTime": "2024-01-15T10:00:00.000Z",
+      "loginTime": "2024-06-01T08:30:00.000Z",
+      "instances": []
+    }
+  ]
+}
+```
+
+---
+
+## GET /auth/
+
+Retrieve the currently authenticated user's profile along with their assigned instances and a fresh CSRF token. Admin users can optionally retrieve another user's profile by passing a `uuid` query parameter.
+
+**Auth:** User
+
+**Required header:** `X-Requested-With: XMLHttpRequest` — the handler only responds to Ajax requests.
+
+### Query Parameters
+
+<ParamField query="uuid" type="string">
+  Admin only. When provided, returns the profile of the specified user instead of the caller's own profile.
+</ParamField>
+
+<ParamField query="advanced" type="boolean">
+  When `true`, includes extended instance detail in the response.
+</ParamField>
+
+### Response
+
+<ResponseField name="uuid" type="string">
+  The user's unique identifier.
+</ResponseField>
+
+<ResponseField name="userName" type="string">
+  The user's login name.
+</ResponseField>
+
+<ResponseField name="permission" type="number">
+  Permission level (`1` = User, `10` = Admin).
+</ResponseField>
+
+<ResponseField name="instances" type="object[]">
+  List of instances the user has access to, each containing `daemonId` and `instanceUuid`.
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  A fresh CSRF token for use in subsequent state-changing requests.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/auth/" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "uuid": "a1b2c3...",
+  "userName": "player1",
+  "permission": 1,
+  "instances": [
+    { "daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID" }
+  ],
+  "token": "csrf-token-value"
+}
+```
+
+---
+
+## PUT /auth/update
+
+Update the authenticated user's own password. After a successful password change the session is invalidated and the user is logged out.
+
+**Auth:** User
+
+### Body Parameters
+
+<ParamField body="passWord" type="string" required>
+  New password. Must satisfy the panel's password validation rules.
+</ParamField>
+
+<ParamField body="isInit" type="boolean">
+  When `true`, marks the account as having completed initial password setup.
+</ParamField>
+
+### Response
+
+Returns the result of the logout operation (session cleared).
+
+```bash
+curl -X PUT "https://panel.example.com/api/auth/update" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"passWord": "NewS3cur3P@ss!"}'
+```
+
+---
+
+## PUT /auth/api
+
+Enable or disable the API key for the authenticated user's account. When enabled, a new random 32-character API key is generated and returned. When disabled, the key is cleared.
+
+**Auth:** User
+
+### Body Parameters
+
+<ParamField body="enable" type="boolean" required>
+  `true` to generate and enable a new API key; `false` to revoke the current key.
+</ParamField>
+
+### Response
+
+When enabling: returns the new API key string.
+When disabling: returns an empty string `""`.
+
+```bash
+curl -X PUT "https://panel.example.com/api/auth/api" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"enable": true}'
+```
+
+```json
+"9f3a2b1c4d5e6f7a8b9c0d1e2f3a4b5c"
+```
+
+---
+
+## POST /auth/bind2fa
+
+Initiate two-factor authentication (TOTP) binding for the authenticated user. Returns a QR code (or secret) that the user scans into an authenticator app. The binding is not activated until confirmed with `POST /auth/confirm2fa`.
+
+**Auth:** User
+
+### Response
+
+Returns a QR code data URL or TOTP secret string to be scanned by an authenticator application.
+
+```bash
+curl -X POST "https://panel.example.com/api/auth/bind2fa" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## POST /auth/confirm2fa
+
+Confirm a TOTP code to complete 2FA binding or to disable 2FA. When enabling, the provided TOTP code is validated against the secret generated by `POST /auth/bind2fa`. Returns `false` if the code is invalid when enabling.
+
+**Auth:** User
+
+### Body Parameters
+
+<ParamField body="enable" type="boolean" required>
+  `true` to confirm and activate 2FA; `false` to deactivate 2FA.
+</ParamField>
+
+<ParamField body="TOTPCode" type="string" required>
+  Six-digit TOTP code from the authenticator app.
+</ParamField>
+
+### Response
+
+Returns `true` if the operation succeeded, `false` if the TOTP code did not match (when enabling).
+
+```bash
+curl -X POST "https://panel.example.com/api/auth/confirm2fa" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"enable": true, "TOTPCode": "123456"}'
+```
+
+---
+
+## GET /auth/query_username
+
+Look up a user account by username. This is a public endpoint — no authentication is required. Returns only the user's UUID and username (no sensitive fields).
+
+**Auth:** None
+
+### Query Parameters
+
+<ParamField query="username" type="string" required>
+  The exact username to look up.
+</ParamField>
+
+### Response
+
+<ResponseField name="uuid" type="string">
+  The user's UUID, or `null` if no matching account was found.
+</ResponseField>
+
+<ResponseField name="userName" type="string">
+  The user's username, or `null` if no matching account was found.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/auth/query_username?username=player1"
+```
+
+```json
+{
+  "uuid": "a1b2c3d4...",
+  "userName": "player1"
+}
+```
+
+If no user is found:
+
+```json
+{
+  "uuid": null,
+  "userName": null
+}
+```
+
+---
+
+## GET /auth/token
+
+Retrieve a CSRF token for the current session. Only Ajax requests are allowed — the `X-Requested-With: XMLHttpRequest` header is mandatory. Include the returned token in the `Authorization` header of subsequent state-changing requests.
+
+**Auth:** User
+
+**Required header:** `X-Requested-With: XMLHttpRequest`
+
+### Response
+
+Returns the CSRF token as a plain string.
+
+```bash
+curl -X GET "https://panel.example.com/api/auth/token" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+"csrf-token-value-here"
+```

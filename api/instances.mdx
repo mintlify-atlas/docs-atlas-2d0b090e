@@ -1,0 +1,685 @@
+---
+title: "Instance API endpoints — MCSManager"
+description: "Manage game server instances via the MCSManager REST API: create, update, delete, start, stop, restart, kill, and run batch operations across daemon nodes."
+---
+
+The Instance API lets you create and manage game server instances running on daemon nodes. Most management operations (create, update, delete, batch ops) require Admin-level authentication. Users with access to an instance can perform lifecycle operations — start, stop, restart, kill — and send commands to the server's stdin.
+
+All instance endpoints share a common pattern: you identify the target by combining a `daemonId` (which daemon node hosts the instance) with a `uuid` (the instance's unique identifier on that daemon).
+
+---
+
+## GET /instance/
+
+Retrieve the full configuration and status details of a single instance. Requires the authenticated user to have access to the specified instance.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  The UUID of the daemon node that hosts the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  The UUID of the instance to retrieve.
+</ParamField>
+
+### Response
+
+<ResponseField name="instanceUuid" type="string">
+  The unique identifier of the instance.
+</ResponseField>
+
+<ResponseField name="nickname" type="string">
+  Human-readable display name for the instance.
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  Current runtime status. `0` = stopped, `1` = stopping, `2` = starting, `3` = running.
+</ResponseField>
+
+<ResponseField name="config" type="object">
+  Full instance configuration object.
+
+  <Expandable title="config fields">
+    <ResponseField name="startCommand" type="string">
+      Command used to start the server process.
+    </ResponseField>
+    <ResponseField name="stopCommand" type="string">
+      Command sent to stdin to stop the server (default: `^C`).
+    </ResponseField>
+    <ResponseField name="cwd" type="string">
+      Working directory for the server process.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Instance type identifier (e.g., `universal`, `minecraft/java`).
+    </ResponseField>
+    <ResponseField name="tag" type="string[]">
+      Array of label strings attached to the instance.
+    </ResponseField>
+    <ResponseField name="ie" type="string">
+      Input encoding (default: `utf-8`).
+    </ResponseField>
+    <ResponseField name="oe" type="string">
+      Output encoding (default: `utf-8`).
+    </ResponseField>
+    <ResponseField name="createDatetime" type="number">
+      Unix timestamp (ms) when the instance was created.
+    </ResponseField>
+    <ResponseField name="lastDatetime" type="number">
+      Unix timestamp (ms) of the last activity.
+    </ResponseField>
+    <ResponseField name="eventTask" type="object">
+      Auto-start and auto-restart behaviour settings.
+    </ResponseField>
+    <ResponseField name="terminalOption" type="object">
+      Terminal emulator settings (`haveColor`, `pty`, `ptyWindowCol`, `ptyWindowRow`).
+    </ResponseField>
+    <ResponseField name="docker" type="object">
+      Docker container configuration when the instance runs inside a container.
+    </ResponseField>
+    <ResponseField name="pingConfig" type="object">
+      Server ping configuration (`ip`, `port`, `type`).
+    </ResponseField>
+    <ResponseField name="enableRcon" type="boolean">
+      Whether Steam RCON is enabled.
+    </ResponseField>
+    <ResponseField name="rconPort" type="number">
+      RCON port number.
+    </ResponseField>
+    <ResponseField name="rconIp" type="string">
+      RCON bind address.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/instance/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "instanceUuid": "a1b2c3d4...",
+  "nickname": "My Minecraft Server",
+  "status": 3,
+  "config": {
+    "startCommand": "java -Xmx2G -jar server.jar",
+    "stopCommand": "stop",
+    "cwd": ".",
+    "type": "minecraft/java",
+    "tag": ["survival", "public"],
+    "ie": "utf-8",
+    "oe": "utf-8",
+    "eventTask": { "autoStart": false, "autoRestart": true, "autoRestartMaxTimes": -1 },
+    "terminalOption": { "haveColor": true, "pty": true, "ptyWindowCol": 164, "ptyWindowRow": 40 },
+    "enableRcon": false
+  }
+}
+```
+
+---
+
+## POST /instance/
+
+Create a new instance on the specified daemon node. The full instance configuration is passed as the request body. Returns the newly created instance object including its assigned `instanceUuid`.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  The UUID of the daemon node on which to create the instance.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="nickname" type="string" required>
+  Display name for the new instance.
+</ParamField>
+
+<ParamField body="startCommand" type="string" required>
+  Shell command used to launch the server process.
+</ParamField>
+
+<ParamField body="stopCommand" type="string">
+  Command sent to stdin to stop the server. Defaults to `^C`.
+</ParamField>
+
+<ParamField body="cwd" type="string">
+  Working directory relative to the daemon's data root. Defaults to `.`.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Instance type. Common values: `universal`, `minecraft/java`, `minecraft/bedrock`.
+</ParamField>
+
+<ParamField body="ie" type="string">
+  Input character encoding. Defaults to `utf-8`.
+</ParamField>
+
+<ParamField body="oe" type="string">
+  Output character encoding. Defaults to `utf-8`.
+</ParamField>
+
+<ParamField body="processType" type="string">
+  Process type: `general` or `docker`.
+</ParamField>
+
+<ParamField body="docker" type="object">
+  Docker-specific settings. Required when `processType` is `docker`.
+
+  <Expandable title="docker fields">
+    <ParamField body="image" type="string">
+      Docker image name (e.g., `openjdk:21`).
+    </ParamField>
+    <ParamField body="containerName" type="string">
+      Name assigned to the container.
+    </ParamField>
+    <ParamField body="ports" type="string[]">
+      Port mappings in `host:container` format.
+    </ParamField>
+    <ParamField body="memory" type="number">
+      Memory limit in MB. `0` = unlimited.
+    </ParamField>
+    <ParamField body="networkMode" type="string">
+      Docker network mode. Defaults to `bridge`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="eventTask" type="object">
+  Auto-lifecycle settings.
+
+  <Expandable title="eventTask fields">
+    <ParamField body="autoStart" type="boolean">
+      Start the instance automatically when the daemon starts.
+    </ParamField>
+    <ParamField body="autoRestart" type="boolean">
+      Restart the instance automatically on unexpected exit.
+    </ParamField>
+    <ParamField body="autoRestartMaxTimes" type="number">
+      Maximum consecutive auto-restarts. `-1` = unlimited.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+<ResponseField name="instanceUuid" type="string">
+  The UUID assigned to the newly created instance.
+</ResponseField>
+
+<ResponseField name="nickname" type="string">
+  Display name of the created instance.
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/instance/?daemonId=DAEMON_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "nickname": "Survival Server",
+    "startCommand": "java -Xmx4G -jar server.jar nogui",
+    "stopCommand": "stop",
+    "cwd": ".",
+    "type": "minecraft/java",
+    "ie": "utf-8",
+    "oe": "utf-8",
+    "processType": "general"
+  }'
+```
+
+```json
+{
+  "instanceUuid": "b3c4d5e6...",
+  "nickname": "Survival Server"
+}
+```
+
+---
+
+## PUT /instance/
+
+Update the configuration of an existing instance. Only Admin users can call this endpoint. Non-admin users should use `PUT /protected_instance/instance_update` instead.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  The UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  The UUID of the instance to update.
+</ParamField>
+
+### Body Parameters
+
+Pass any subset of the instance configuration fields you want to update. Unspecified fields retain their current values.
+
+<ParamField body="nickname" type="string">
+  New display name for the instance.
+</ParamField>
+
+<ParamField body="startCommand" type="string">
+  Updated start command.
+</ParamField>
+
+<ParamField body="stopCommand" type="string">
+  Updated stop command.
+</ParamField>
+
+<ParamField body="cwd" type="string">
+  Updated working directory.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Updated instance type identifier.
+</ParamField>
+
+<ParamField body="tag" type="string[]">
+  Replacement list of labels (max 6, each up to 20 characters).
+</ParamField>
+
+<ParamField body="eventTask" type="object">
+  Updated auto-lifecycle settings.
+</ParamField>
+
+<ParamField body="terminalOption" type="object">
+  Updated terminal emulator settings.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X PUT "https://panel.example.com/api/instance/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"nickname": "Renamed Server", "tag": ["pvp"]}'
+```
+
+---
+
+## DELETE /instance/
+
+Delete one or more instances from a daemon node. Optionally deletes their files from disk. This operation also removes the instances from all users who had access to them.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  The UUID of the daemon node hosting the instances.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="uuids" type="string[]" required>
+  Array of instance UUIDs to delete.
+</ParamField>
+
+<ParamField body="deleteFile" type="boolean" required>
+  When `true`, permanently deletes the instance's working directory and all its files from the daemon's filesystem.
+</ParamField>
+
+### Response
+
+<ResponseField name="instances" type="object[]">
+  Array of deleted instance objects, each containing `instanceUuid` and `nickname`.
+</ResponseField>
+
+```bash
+curl -X DELETE "https://panel.example.com/api/instance/?daemonId=DAEMON_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{"uuids": ["INSTANCE_UUID_1", "INSTANCE_UUID_2"], "deleteFile": false}'
+```
+
+---
+
+## POST /instance/multi_open
+
+Start multiple instances in batch across one or more daemon nodes. The request returns immediately (`true`) while start operations proceed asynchronously in the background.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="body" type="object[]" required>
+  Array of instance targets to start. Each element identifies one instance.
+
+  <Expandable title="array element fields">
+    <ParamField body="daemonId" type="string" required>
+      UUID of the daemon node hosting the instance.
+    </ParamField>
+    <ParamField body="instanceUuid" type="string" required>
+      UUID of the instance to start.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `true` immediately. Start operations complete asynchronously.
+
+```bash
+curl -X POST "https://panel.example.com/api/instance/multi_open" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '[
+    {"daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID_1"},
+    {"daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID_2"}
+  ]'
+```
+
+---
+
+## POST /instance/multi_stop
+
+Stop multiple instances in batch. Sends a graceful stop signal (the instance's configured `stopCommand`) to each target. Returns immediately while stop operations run asynchronously.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="body" type="object[]" required>
+  Array of `{daemonId, instanceUuid}` objects identifying instances to stop.
+</ParamField>
+
+### Response
+
+Returns `true` immediately.
+
+```bash
+curl -X POST "https://panel.example.com/api/instance/multi_stop" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '[{"daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID"}]'
+```
+
+---
+
+## POST /instance/multi_kill
+
+Force-terminate multiple instances in batch by killing their underlying processes. Use this when a graceful stop is not responding. Returns immediately while kill operations run asynchronously.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="body" type="object[]" required>
+  Array of `{daemonId, instanceUuid}` objects identifying instances to kill.
+</ParamField>
+
+### Response
+
+Returns `true` immediately.
+
+```bash
+curl -X POST "https://panel.example.com/api/instance/multi_kill" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '[{"daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID"}]'
+```
+
+---
+
+## POST /instance/multi_restart
+
+Restart multiple instances in batch. Each instance is stopped and then started again. Returns immediately while restart operations run asynchronously.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="body" type="object[]" required>
+  Array of `{daemonId, instanceUuid}` objects identifying instances to restart.
+</ParamField>
+
+### Response
+
+Returns `true` immediately.
+
+```bash
+curl -X POST "https://panel.example.com/api/instance/multi_restart" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '[{"daemonId": "DAEMON_UUID", "instanceUuid": "INSTANCE_UUID"}]'
+```
+
+---
+
+## GET /instance/quick_install_list
+
+Retrieve the list of available server templates from the MCSManager marketplace. The panel fetches this list from the configured preset package address and caches it for 12 hours. Non-admin users can only access this endpoint if the panel's `allowUsePreset` setting is enabled.
+
+**Auth:** User (Admin unrestricted; regular users subject to `allowUsePreset` setting)
+
+### Response
+
+Returns an array of template package objects.
+
+<ResponseField name="[]" type="object[]">
+  Array of available marketplace templates.
+
+  <Expandable title="template fields">
+    <ResponseField name="title" type="string">
+      Template display name (e.g., `"Minecraft Java Edition"`).
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Short description identifying the package, used as a package ID.
+    </ResponseField>
+    <ResponseField name="setupInfo" type="object">
+      Installation steps and download configuration for the template.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/instance/quick_install_list" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## Instance lifecycle operate endpoints
+
+The following endpoints live under the `/protected_instance` prefix. A middleware layer enforces that the authenticated user has been granted access to the specified instance before any handler runs.
+
+---
+
+## POST /protected_instance/open
+
+Start a single instance. Accepts any HTTP method (`router.all`).
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance to start.
+</ParamField>
+
+### Response
+
+<ResponseField name="instances" type="object[]">
+  Array containing the started instance's summary (`instanceUuid`, `nickname`, `status`).
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/protected_instance/open?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## POST /protected_instance/stop
+
+Send a graceful stop signal to a single instance (uses the instance's configured `stopCommand`).
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance to stop.
+</ParamField>
+
+### Response
+
+<ResponseField name="instances" type="object[]">
+  Summary of the stopped instance.
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/protected_instance/stop?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## POST /protected_instance/restart
+
+Stop and then start a single instance.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance to restart.
+</ParamField>
+
+### Response
+
+<ResponseField name="instances" type="object[]">
+  Summary of the restarted instance.
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/protected_instance/restart?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## POST /protected_instance/kill
+
+Force-kill a single instance process immediately without sending any stop command.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance to kill.
+</ParamField>
+
+### Response
+
+<ResponseField name="instances" type="object[]">
+  Summary of the killed instance.
+</ResponseField>
+
+```bash
+curl -X POST "https://panel.example.com/api/protected_instance/kill?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /protected_instance/command
+
+Send a command string to a running instance's standard input. The command is delivered to the server process exactly as provided. This is the REST equivalent of typing a command into the server console.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the running instance.
+</ParamField>
+
+<ParamField query="command" type="string" required>
+  The command string to send to the instance's stdin (e.g., `say Hello world`).
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X GET "https://panel.example.com/api/protected_instance/command?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&command=say%20Hello%20world" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /protected_instance/outputlog
+
+Retrieve the recent terminal output log of a running or stopped instance.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance.
+</ParamField>
+
+<ParamField query="size" type="string">
+  Optional. Limit the returned log to this many bytes. Supports a `kb` suffix (e.g., `512kb`).
+</ParamField>
+
+### Response
+
+Returns the log as a plain string.
+
+```bash
+curl -X GET "https://panel.example.com/api/protected_instance/outputlog?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&size=256kb" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```

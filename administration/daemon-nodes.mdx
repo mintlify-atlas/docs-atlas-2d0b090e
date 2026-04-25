@@ -1,0 +1,100 @@
+---
+title: "Connect and manage daemon nodes in MCSManager"
+description: "Add, configure, and monitor daemon nodes to distribute game server workloads across multiple machines from a single MCSManager web panel."
+---
+
+A daemon node (also called a remote service) is the worker process that actually runs your game servers. The MCSManager web panel is the control plane — it handles users, authentication, and the browser interface — while each daemon handles process management, Docker containers, file storage, and terminals on the machine where it runs.
+
+You can connect as many daemons as you need to a single panel. This lets you manage servers spread across multiple physical machines, virtual machines, or cloud instances from one place, without logging in to each machine separately.
+
+## How daemon nodes work
+
+Each daemon runs as an independent process, typically on port `24444`. When you add a daemon to the panel, the panel establishes a persistent WebSocket connection to it. The connection status (available or unavailable) is shown in the **Nodes** section of the panel so you can see at a glance which machines are reachable.
+
+<Note>
+The default daemon port is **24444**. Make sure this port is accessible from your panel host to the daemon host. Firewall rules that block this port will prevent the panel from connecting.
+</Note>
+
+## Add your first daemon node
+
+<Steps>
+  <Step title="Get the daemon's API key">
+    On the machine running the daemon, open the daemon configuration file and copy the API key. You set this key when you installed the daemon, or it was generated automatically during setup.
+  </Step>
+  <Step title="Open the Nodes panel">
+    In the MCSManager web panel, navigate to **Nodes** (sometimes labeled **Remote Nodes** or **Daemon Nodes**).
+  </Step>
+  <Step title="Click Add node">
+    Click **Add Node** or **New Remote Node** to open the connection form.
+  </Step>
+  <Step title="Fill in the connection details">
+    Enter the following information:
+
+    - **IP address** — the hostname or IP of the machine running the daemon (e.g., `192.168.1.50` or `daemon.example.com`)
+    - **Port** — the daemon's listening port (default: `24444`)
+    - **API key** — the secret key from the daemon's configuration
+    - **Remarks** — an optional label to identify this node (e.g., "US East — Game Server 1")
+  </Step>
+  <Step title="Save and connect">
+    Click **Confirm**. The panel immediately attempts to connect to the daemon. If the connection succeeds, the node appears as **Available** in the list.
+  </Step>
+</Steps>
+
+## Checking node status
+
+The **Nodes** list shows each daemon's connection state:
+
+- **Available** — the panel has an active connection to the daemon and can send commands
+- **Unavailable** — the connection failed or was lost; instances on this node cannot be controlled until the connection is restored
+
+You can see basic system information for each available node, including the list of instances it hosts.
+
+## Reconnecting to a daemon
+
+If a node shows as unavailable — for example, after a daemon restart or a network interruption — you can trigger a reconnection attempt manually. Select the node and click **Connect** (or **Reconnect**). The panel will attempt to re-establish the WebSocket connection using the stored credentials.
+
+<Tip>
+If reconnection fails repeatedly, verify that the daemon process is running on the remote machine, that the port is reachable, and that the API key has not changed.
+</Tip>
+
+## Editing a daemon node
+
+To change a node's connection settings, click the node in the list and select **Edit**. You can update:
+
+- **IP address** — if the daemon has moved to a new host
+- **Port** — if you've changed the daemon's listening port
+- **API key** — if you've rotated the daemon's secret
+- **Remarks** — to rename the node label
+
+Changes take effect immediately. If the daemon is currently connected, the panel will apply the new settings and reconnect.
+
+## Remote mappings
+
+Each daemon node supports a **remote mappings** configuration that lets you map daemon-side addresses to panel-accessible addresses. This is useful when the daemon is behind a NAT or reverse proxy, and the address clients need to reach it differs from the address the panel uses internally.
+
+Configure remote mappings in the node's edit form under the **Remote Mappings** section.
+
+## Removing a daemon node
+
+To disconnect and remove a daemon from the panel, open the node's settings and click **Delete**. The daemon process itself continues running on the remote machine — only the panel's record of the connection is removed.
+
+<Warning>
+Removing a daemon node removes all instance records associated with it from the panel's perspective. Before deleting a node, make sure you no longer need to manage its instances through the panel, or migrate those instances first.
+</Warning>
+
+## Why use multiple daemon nodes?
+
+<AccordionGroup>
+  <Accordion title="Distributed load across machines">
+    Running many game servers on a single machine strains CPU, RAM, and disk I/O. Adding daemon nodes on separate machines lets you spread the load and avoid resource contention between servers.
+  </Accordion>
+  <Accordion title="Geographic distribution">
+    Place daemons closer to your players. A server in Europe and one in North America can both be managed from the same panel, while players connect directly to the nearest daemon.
+  </Accordion>
+  <Accordion title="Isolation and reliability">
+    If one daemon machine goes offline, only the servers on that node are affected. The panel and servers on other nodes remain fully operational.
+  </Accordion>
+  <Accordion title="Dedicated hardware">
+    Some games benefit from dedicated hardware (high single-core clock speed, NVMe storage, or large RAM). Daemon nodes let you route specific server types to the hardware best suited for them.
+  </Accordion>
+</AccordionGroup>

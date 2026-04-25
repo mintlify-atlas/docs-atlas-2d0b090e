@@ -1,0 +1,122 @@
+---
+title: "Enable HTTPS with SSL/TLS on your MCSManager panel"
+description: "Configure SSL/TLS certificates directly on the MCSManager panel to serve the web interface over HTTPS without a separate reverse proxy."
+---
+
+MCSManager can serve its web interface over HTTPS by loading a certificate and private key directly in the panel process. This is the simplest path to HTTPS when you do not already have a reverse proxy in place.
+
+<Note>
+If you already run Nginx, Apache, or Caddy in front of the panel, performing SSL termination at the proxy is often easier to manage than enabling SSL in the panel itself. See [configure a reverse proxy](/advanced/reverse-proxy) for that approach.
+</Note>
+
+## Prerequisites
+
+- A valid SSL certificate and private key for your domain.
+- The certificate in PEM format (`.pem` or `.crt`).
+- The private key in PEM format (`.key`).
+- The panel process must be able to read both files.
+
+## Obtaining a certificate
+
+[Let's Encrypt](https://letsencrypt.org/) provides free, automatically renewing certificates. The recommended tool is `certbot`:
+
+```bash
+sudo apt install certbot
+sudo certbot certonly --standalone -d mcsm.example.com
+```
+
+After a successful run, certbot places the files at:
+
+- Certificate: `/etc/letsencrypt/live/mcsm.example.com/fullchain.pem`
+- Private key: `/etc/letsencrypt/live/mcsm.example.com/privkey.pem`
+
+You can use any certificate authority. The panel only requires that the files are readable PEM files.
+
+## Enabling SSL in the panel
+
+<Steps>
+  <Step title="Open Panel Settings">
+    Log in to MCSManager as an administrator. Navigate to **Panel Settings** in the left sidebar.
+  </Step>
+
+  <Step title="Locate the SSL section">
+    Scroll to the SSL/TLS section of the settings page. You will see three fields: **Enable SSL**, **Certificate path**, and **Private key path**.
+  </Step>
+
+  <Step title="Set the certificate paths">
+    Enter the absolute path to your certificate file in the **Certificate path** field (`sslPemPath`) and the absolute path to your private key in the **Private key path** field (`sslKeyPath`).
+
+    ```text
+    Certificate path:  /etc/letsencrypt/live/mcsm.example.com/fullchain.pem
+    Private key path:  /etc/letsencrypt/live/mcsm.example.com/privkey.pem
+    ```
+
+    Ensure the user running the panel process has read access to both files. On Linux you may need to adjust group permissions:
+
+    ```bash
+    sudo chmod 640 /etc/letsencrypt/live/mcsm.example.com/privkey.pem
+    sudo chown root:mcsmanager /etc/letsencrypt/live/mcsm.example.com/privkey.pem
+    ```
+  </Step>
+
+  <Step title="Enable SSL">
+    Toggle the **Enable SSL** switch (`ssl: true`) and save the settings.
+  </Step>
+
+  <Step title="Restart the panel">
+    The SSL change takes effect only after restarting the web service:
+
+    ```bash
+    # If installed via the one-click script (systemd)
+    systemctl restart mcsm-web
+
+    # If running manually
+    ./start-web.sh
+    ```
+
+    After restarting, the panel will listen on HTTPS. Navigate to `https://mcsm.example.com:23333` (or port 443 if you changed `httpPort`).
+  </Step>
+
+  <Step title="Verify the connection">
+    Open the panel URL in your browser and confirm the padlock icon is shown. If the browser shows a certificate warning, check that you used the full chain certificate (`fullchain.pem`) rather than just the leaf certificate (`cert.pem`).
+  </Step>
+</Steps>
+
+## Certificate renewal
+
+Let's Encrypt certificates expire after 90 days. Set up automatic renewal with a cron job or a systemd timer:
+
+```bash
+# Add to crontab (runs twice daily)
+0 0,12 * * * certbot renew --quiet && systemctl restart mcsm-web
+```
+
+The `--quiet` flag suppresses output when no renewal is needed. The panel restart is required for it to load the refreshed certificate files.
+
+## Configuration reference
+
+These three fields in `SystemConfig` control SSL behavior:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `ssl` | boolean | `false` | Enable HTTPS on the panel. |
+| `sslPemPath` | string | `""` | Absolute path to the PEM certificate file. |
+| `sslKeyPath` | string | `""` | Absolute path to the PEM private key file. |
+
+## Troubleshooting
+
+**Panel fails to start after enabling SSL**
+
+Check that both file paths are correct and the files exist. The panel logs will show an explicit error if it cannot read either file.
+
+**Mixed content warnings in the browser**
+
+If WebSocket connections still use `ws://` after enabling HTTPS, ensure your browser is connecting to the `wss://` endpoint. The panel upgrades WebSocket connections automatically when SSL is enabled, but cached URLs may still reference the insecure scheme — clear the browser cache and reconnect.
+
+**Port 443 instead of 23333**
+
+To serve on the standard HTTPS port, change `httpPort` in Panel Settings to `443`. On Linux, binding to ports below 1024 requires either running the panel as root (not recommended) or granting the Node.js binary the `cap_net_bind_service` capability:
+
+```bash
+sudo setcap cap_net_bind_service=+ep $(which node)
+```

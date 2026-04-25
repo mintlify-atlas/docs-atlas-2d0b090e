@@ -1,0 +1,121 @@
+{
+  "projectType": "saas",
+  "projectName": "MCSManager",
+  "projectDescription": "A fast-deploying, distributed, multi-user web management panel for Minecraft, Steam, and other game servers with Docker support and a granular permission system.",
+  "theme": "aspen",
+  "primaryColor": "#948c94",
+  "lightColor": "#393637",
+  "darkColor": "#bab9ba",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation/linux",
+              "installation/windows",
+              "installation/docker"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/instance-management",
+              "features/file-manager",
+              "features/terminal",
+              "features/scheduled-tasks",
+              "features/application-marketplace"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "administration/user-management",
+              "administration/daemon-nodes",
+              "administration/panel-settings",
+              "administration/sso-authentication"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/docker-configuration",
+              "advanced/reverse-proxy",
+              "advanced/ssl-tls",
+              "advanced/distributed-architecture",
+              "advanced/contributing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/instances",
+              "api/users",
+              "api/daemons",
+              "api/files",
+              "api/schedules"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "One-click deployment of Minecraft and Steam game servers via built-in application marketplace",
+    "Distributed architecture supporting multiple physical/virtual machines from a single panel",
+    "Granular multi-user permission system (Admin, User, Guest roles)",
+    "Full Docker Hub image support with container lifecycle management",
+    "Real-time web terminal (PTY) and file manager for server instances",
+    "Scheduled task automation for instance start/stop/restart/commands",
+    "SSO/OIDC/OAuth 2.0 authentication integration",
+    "Two-factor authentication (TOTP/2FA) support",
+    "Multi-language interface supporting 10+ languages",
+    "Commercial/business mode with instance resale via redeem codes"
+  ],
+  "publicApiSurface": [
+    "POST /auth/login — Authenticate with username and password",
+    "GET /auth/logout — End user session",
+    "GET /overview/ — Panel overview with system and daemon info",
+    "GET /instance/ — Get instance details (daemonId, uuid)",
+    "POST /instance/ — Create a new instance (Admin)",
+    "PUT /instance/ — Update instance configuration (Admin)",
+    "DELETE /instance/ — Delete instances (Admin)",
+    "POST /instance/multi_open — Batch start instances",
+    "POST /instance/multi_stop — Batch stop instances",
+    "POST /instance/multi_kill — Batch kill instances",
+    "POST /instance/multi_restart — Batch restart instances",
+    "GET /instance/quick_install_list — Get application marketplace list",
+    "GET /service/remote_services_list — List connected daemon nodes",
+    "POST /service/remote_service — Add a daemon node",
+    "PUT /service/remote_service — Edit a daemon node",
+    "DELETE /service/remote_service — Remove a daemon node",
+    "GET /auth/search — Search/list users (Admin)",
+    "POST /auth/ — Create user (Admin)",
+    "DELETE /auth/ — Delete users (Admin)",
+    "GET /overview/setting — Get panel configuration (Admin)",
+    "PUT /overview/setting — Update panel configuration (Admin)",
+    "GET /files/status — Get file manager status for instance",
+    "GET /protected_schedule/ — List scheduled tasks for instance",
+    "POST /protected_schedule/ — Create scheduled task",
+    "DELETE /protected_schedule/ — Delete scheduled task",
+    "GET /auth/sso/config — Get public SSO configuration",
+    "GET /auth/sso/authorize — Initiate SSO authorization flow",
+    "GET /auth/sso/callback — SSO callback handler"
+  ]
+}

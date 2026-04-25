@@ -1,0 +1,230 @@
+---
+title: "Contribute code and fixes to MCSManager development"
+description: "Set up a local development environment, understand the project structure, follow internationalization rules, and submit code contributions to MCSManager."
+---
+
+MCSManager is an open-source project built entirely in TypeScript. Contributions — from bug fixes to new features — are welcome. Before submitting a pull request, read the [contribution guidelines in Issue #599](https://github.com/MCSManager/MCSManager/issues/599) and the notes on this page.
+
+## Project structure
+
+The repository is organized into four top-level modules:
+
+| Directory | Role |
+|---|---|
+| `daemon/` | Daemon backend — process management, Docker operations, file system, real-time terminal |
+| `panel/` | Web backend — user management, node connectivity, authentication, API services |
+| `frontend/` | Web frontend — Vue.js UI, web backend integration, direct node communication |
+| `common/` | Shared types, utilities, and interfaces used by all modules |
+
+Each module has its own `package.json`. The root `package.json` provides scripts that coordinate all modules together.
+
+## Setting up the dev environment
+
+<Steps>
+  <Step title="Install Node.js">
+    MCSManager requires **Node.js 16 or higher**. The latest LTS release is recommended.
+
+    ```bash
+    node -v   # confirm v16+
+    npm -v
+    ```
+  </Step>
+
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/MCSManager/MCSManager.git
+    cd MCSManager
+    ```
+  </Step>
+
+  <Step title="Download binary dependencies">
+    The daemon requires two compiled native binaries for the simulated terminal (PTY) and file compression (Zip-Tools). Download the files that match your system architecture from their GitHub releases pages:
+
+    - **PTY**: [github.com/MCSManager/PTY/releases](https://github.com/MCSManager/PTY/releases)
+    - **Zip-Tools**: [github.com/MCSManager/Zip-Tools/releases](https://github.com/MCSManager/Zip-Tools/releases)
+
+    Place the downloaded binaries in `daemon/lib/` (create the directory if it does not exist).
+
+    For example, on Linux x64:
+
+    ```bash
+    mkdir -p daemon/lib && cd daemon/lib
+
+    # Simulated terminal
+    wget https://github.com/MCSManager/PTY/releases/download/latest/pty_linux_x64
+
+    # File compression
+    wget https://github.com/MCSManager/Zip-Tools/releases/download/latest/file_zip_linux_x64
+
+    # Optional: 7z archive support
+    wget https://github.com/MCSManager/Zip-Tools/releases/download/latest/7z_linux_x64
+    ```
+
+    For other platforms (macOS, Windows, ARM), find the matching binary on the releases pages.
+  </Step>
+
+  <Step title="Install Node.js dependencies">
+    Run the install script for your platform. This installs dependencies for all modules in a single step.
+
+    <CodeGroup>
+
+    ```bash Linux / macOS
+    ./install-dependents.sh
+    ```
+
+    ```bat Windows
+    install-dependents.bat
+    ```
+
+    </CodeGroup>
+  </Step>
+
+  <Step title="Start in development mode">
+    ```bash
+    npm run dev
+    ```
+
+    This starts the daemon, web backend, and frontend in watch mode. The panel is available at `http://localhost:23333`.
+  </Step>
+</Steps>
+
+## Building for production
+
+Once your changes are ready, verify they build cleanly:
+
+<CodeGroup>
+
+```bash Linux / macOS
+./build.sh
+```
+
+```bat Windows
+build.bat
+```
+
+</CodeGroup>
+
+The production output is written to the `production-code/` directory.
+
+## Recommended VS Code extensions
+
+MCSManager is developed with Visual Studio Code. Install these extensions for the best experience:
+
+| Extension | Purpose |
+|---|---|
+| **I18n Ally** | Displays translation strings inline while editing, so you see the resolved text instead of key names. |
+| **Prettier** | Auto-formats code on save. |
+| **Vue - Official** | Syntax highlighting and IntelliSense for `.vue` files in the frontend. |
+| **ESLint** | Linting for TypeScript and Vue files. |
+
+## Code style
+
+- All code is formatted with **Prettier**. Run `npm run format` (or let the VS Code extension format on save) before committing.
+- **ESLint** enforces additional rules. Run `npm run lint` to check.
+- Do not apply bulk reformatting to files unrelated to your change.
+- All strings and comments in source files must be in **English**.
+
+## Internationalization (i18n)
+
+MCSManager supports multiple languages. Every user-visible string must go through the i18n system — never hardcode non-English text directly in source code.
+
+### Backend and daemon code
+
+Import `$t` and use translation keys:
+
+```typescript
+import { $t } from "../i18n";
+
+// Wrong — hardcoded string
+const errorMsg = "Instance failed to start!";
+
+// Correct — translation key
+const errorMsg = $t("TXT_CODE_INSTANCE_START_FAILED");
+
+// With interpolated parameters
+const errorMsg = $t("TXT_CODE_INSTANCE_ERROR", {
+  uuid: instance.instanceUuid,
+  err: err
+});
+```
+
+Add the key and its English value to `languages/en_US.json`:
+
+```json
+{
+  "TXT_CODE_INSTANCE_START_FAILED": "Instance failed to start!",
+  "TXT_CODE_INSTANCE_ERROR": "Exception in instance {{uuid}}: {{err}}"
+}
+```
+
+Backend parameters use **double curly braces**: `{{paramName}}`.
+
+### Frontend code
+
+Import `t` from the frontend i18n module:
+
+```vue
+<script lang="ts" setup>
+import { t } from "@/lang/i18n";
+
+const label = t("TXT_CODE_NODE_INFO");
+const fileError = t("TXT_CODE_FILE_ERROR", { name: props.fileName });
+</script>
+
+<template>
+  <span>{{ t("TXT_CODE_NODE_INFO") }}</span>
+  <div>{{ t("TXT_CODE_FILE_ERROR", { name: props.fileName }) }}</div>
+</template>
+```
+
+Frontend parameters use **single curly braces**: `{paramName}`.
+
+Add the corresponding entry to `languages/en_US.json`:
+
+```json
+{
+  "TXT_CODE_NODE_INFO": "Jump to Node Page",
+  "TXT_CODE_FILE_ERROR": "File {name} error!"
+}
+```
+
+### Translation rules
+
+- `en_US.json` is the source of truth. All translations for other languages are generated from it.
+- If you add new strings or modify existing ones, you **must** update `en_US.json`. Translations for other languages will be handled separately.
+- All translation keys must be unique. Use descriptive, longer names to avoid collisions.
+- With the **I18n Ally** extension installed, `$t("TXT_CODE_MY_KEY")` in the editor renders the resolved English text inline.
+
+## Submitting a contribution
+
+1. Fork the repository and create a feature branch.
+2. Make your changes following the code style and i18n rules above.
+3. Run `npm run lint` and `npm run build` to verify there are no errors.
+4. Open a pull request against the `main` branch with a clear description of what the change does and why.
+5. Reference any related GitHub issue in the PR description.
+
+Read the full contribution guidelines before submitting: [Issue #599](https://github.com/MCSManager/MCSManager/issues/599).
+
+## Reporting bugs
+
+Submit bug reports via [GitHub Issues](https://github.com/MCSManager/MCSManager/issues). Include:
+
+- MCSManager version
+- Operating system and Node.js version
+- Steps to reproduce
+- Expected vs. actual behavior
+- Relevant log output
+
+## Security vulnerabilities
+
+<Warning>
+Do not report security vulnerabilities in public GitHub Issues. Disclosing vulnerability details publicly before a fix is available puts all users at risk.
+</Warning>
+
+Send security vulnerability reports to **support@mcsmanager.com** with the subject line:
+
+```text
+[Security Vulnerability] <short description>
+```
+
+Include detailed reproduction steps and the potential impact. The team will acknowledge receipt and credit you in the relevant release notes once the issue is resolved.

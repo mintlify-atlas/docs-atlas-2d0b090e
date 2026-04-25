@@ -1,0 +1,103 @@
+---
+title: "Deploy game servers from the application marketplace"
+description: "Browse pre-configured server templates in the application marketplace and deploy popular game servers in minutes without manual setup."
+---
+
+The MCSManager application marketplace provides pre-configured server templates for popular games. Instead of manually setting up start commands, working directories, and install scripts, you can select a template from the marketplace and have a ready-to-run server instance configured automatically.
+
+## What the marketplace offers
+
+Marketplace templates (called "preset packages") bundle together everything needed to get a specific game server running: the instance type, start command, stop command, any required update or install commands, and Docker configuration where applicable.
+
+Supported games and server types include:
+
+- **Minecraft Java Edition** — Vanilla, Spigot, Paper, Fabric, Forge, and similar
+- **Minecraft Bedrock Edition** — Bedrock Dedicated Server
+- **Palworld** — Dedicated server via SteamCMD
+- **Terraria** — TShock and vanilla dedicated server
+- **Squad** — Community dedicated server
+- **Project Zomboid** — Dedicated server
+- **Steam-based games** — Any game server available through SteamCMD
+
+The full list of available templates is sourced from the configured preset pack address at runtime and may include additional titles.
+
+## How to deploy from the marketplace
+
+<Steps>
+  <Step title="Create a new instance">
+    Navigate to the **Instances** section and click **New Instance**. Select the daemon node that will host the server.
+  </Step>
+  <Step title="Select from the marketplace">
+    On the instance creation page, choose **Select from Application Marketplace** instead of configuring the instance manually. The panel fetches the list of available templates from the preset pack address and displays them as selectable cards.
+  </Step>
+  <Step title="Choose a template">
+    Browse or search the template list and click on the game server you want to deploy. The template automatically fills in the instance type, name, start command, stop command, and any other required settings.
+  </Step>
+  <Step title="Confirm and install">
+    Review the pre-filled configuration and confirm. MCSManager creates the instance and triggers the installation process on the daemon, which typically downloads and sets up the server files automatically.
+  </Step>
+</Steps>
+
+## Marketplace configuration
+
+The marketplace behavior is controlled by two settings in the panel's system configuration (`SystemConfig`):
+
+### Preset pack address
+
+```
+presetPackAddr = "https://script.mcsmanager.com/market-v2.json"
+```
+
+This is the URL from which MCSManager fetches the list of available templates. By default it points to the official MCSManager marketplace at `https://script.mcsmanager.com/market-v2.json`.
+
+The panel caches the marketplace response for **12 hours** to reduce external requests. If the remote address is unreachable, an empty list is returned without an error.
+
+### Allow preset usage
+
+```
+allowUsePreset = false
+```
+
+By default, the `allowUsePreset` setting is `false`. When disabled, only administrators can access the marketplace and install templates. Regular users will receive a `403` error when attempting to browse or install from the marketplace.
+
+<Note>
+  When `allowUsePreset` is `false`, administrators can still use the marketplace normally. Only non-administrator users are blocked.
+</Note>
+
+## Using a custom preset pack
+
+You can host your own marketplace JSON file and point MCSManager at it by changing `presetPackAddr` in the system settings.
+
+<Tabs>
+  <Tab title="Remote URL">
+    Set `presetPackAddr` to any publicly accessible HTTPS URL that serves a valid marketplace JSON payload. The panel will fetch and cache it automatically:
+
+    ```
+    presetPackAddr = "https://your-server.example.com/custom-market.json"
+    ```
+  </Tab>
+  <Tab title="Local file">
+    You can place a JSON file inside the panel's `data/` directory and reference it with a local path. The panel detects paths that start with the configured save directory prefix and reads the file from disk instead of making an HTTP request:
+
+    ```
+    presetPackAddr = "data/my-market.json"
+    ```
+
+    This is useful for air-gapped environments where external network access is not available.
+  </Tab>
+</Tabs>
+
+<Warning>
+  The `allowUsePreset` feature allows non-administrator users to install server software from the configured marketplace URL. Only enable this if you trust the preset pack source and your user base. The panel validates that install requests reference templates actually present in the marketplace list to prevent injection of unauthorized configurations.
+</Warning>
+
+## How templates are installed
+
+When you select a template and confirm installation, MCSManager:
+
+1. Fetches the full marketplace template list from the configured `presetPackAddr`.
+2. Looks up the selected template by its `title` and `description` fields (the panel does not trust the frontend to supply the full template config directly, as a security measure).
+3. Sends the verified template configuration to the daemon as an asynchronous `install_instance` task.
+4. The daemon executes the template's install script or SteamCMD commands to download the server files into the instance's working directory.
+
+You can monitor installation progress in the instance terminal, where the daemon streams the install output in real time.

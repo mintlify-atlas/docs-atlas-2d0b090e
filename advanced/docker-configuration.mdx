@@ -1,0 +1,218 @@
+---
+title: "Run MCSManager game server instances inside Docker"
+description: "Configure MCSManager instances to run inside Docker containers with full control over images, ports, volumes, memory, networking, and Linux capabilities."
+---
+
+MCSManager's daemon can launch each game server instance inside its own Docker container, giving you process isolation, resource limits, and reproducible environments. You configure Docker settings per instance through the instance configuration panel under the **Docker** tab.
+
+## Setting the container image
+
+The `image` field specifies which Docker image the instance uses when it starts. Any image available to your Docker daemon works — public images from Docker Hub or private registries you have authenticated against.
+
+```text
+image: itzg/minecraft-server:latest
+```
+
+Leave `image` empty to run the instance as a plain process without Docker.
+
+### Update command image
+
+The `updateCommandImage` field lets you specify a separate image used exclusively when running the instance's update command. This is useful when your game server update tool ships in a different image than the runtime.
+
+```text
+updateCommandImage: steamcmd/steamcmd:latest
+```
+
+### Container name
+
+Set `containerName` to assign a fixed name to the container. If left empty, Docker generates a random name. A fixed name makes it easier to reference the container from other tools.
+
+## Port mapping
+
+The `ports` array maps ports from the host to the container. Each entry uses the format `host:container` or `host:container/protocol`.
+
+```json
+"ports": [
+  "25565:25565/tcp",
+  "25565:25565/udp",
+  "19132:19132/udp"
+]
+```
+
+- Omitting the protocol defaults to TCP.
+- You can map different host and container port numbers: `"30000:25565/tcp"`.
+- To bind only on a specific host interface: `"127.0.0.1:25565:25565/tcp"`.
+
+## Volume mounts
+
+The `extraVolumes` array mounts additional host paths into the container. The instance's working directory is automatically mounted; `extraVolumes` is for supplemental mounts such as shared world data or plugin directories.
+
+```json
+"extraVolumes": [
+  "/srv/shared-plugins:/data/plugins:ro",
+  "/backups/world:/data/world"
+]
+```
+
+Each entry follows Docker's `host_path:container_path[:options]` format. Common options are `ro` (read-only) and `rw` (read-write, the default).
+
+### Workspace path environment variable
+
+When the daemon runs inside Docker itself, set the `MCSM_DOCKER_WORKSPACE_PATH` environment variable on the **daemon container** so that it knows the host-side path for instance working directories. This ensures that bind mounts created for child containers resolve to the correct host paths.
+
+```yaml
+environment:
+  - MCSM_DOCKER_WORKSPACE_PATH=/opt/mcsmanager/daemon/data/InstanceData
+```
+
+## Memory limits
+
+Three fields control memory allocation for a container:
+
+| Field | Type | Description |
+|---|---|---|
+| `memory` | number (MiB) | Maximum RAM the container may use. `0` means unlimited. |
+| `memorySwap` | number (MiB) | Total RAM + swap limit. Must be ≥ `memory`. `-1` disables the swap limit. |
+| `memorySwappiness` | number (0–100) | Controls how aggressively the kernel swaps. `0` disables swapping; `100` swaps aggressively. |
+
+```json
+"memory": 4096,
+"memorySwap": 8192,
+"memorySwappiness": 10
+```
+
+Setting `memory` without `memorySwap` means the container can use up to `memory` of RAM and the same amount in swap.
+
+## Network mode
+
+The `networkMode` field sets the Docker network mode for the container. The default is `bridge`.
+
+| Value | Behavior |
+|---|---|
+| `bridge` | Container gets its own network namespace with a virtual interface. Port mapping applies. |
+| `host` | Container shares the host's network stack. Port mapping is not used. |
+| `none` | No network interface is created. The container is fully isolated. |
+| Custom network name | Connects the container to a user-defined Docker network. |
+
+```json
+"networkMode": "bridge"
+```
+
+### Network aliases
+
+Use `networkAliases` to assign DNS aliases to the container within its Docker network. Other containers on the same network can reach this container by these names.
+
+```json
+"networkAliases": ["minecraft-survival", "mc"]
+```
+
+## CPU limits
+
+| Field | Type | Description |
+|---|---|---|
+| `cpusetCpus` | string | Pin the container to specific CPU cores, e.g. `"0,1"` or `"0-3"`. |
+| `cpuUsage` | number (0–100) | Percentage of total CPU the container may use. `0` means unlimited. |
+
+## Upload and download speed limits
+
+The `uploadSpeedLimit` and `downloadSpeedLimit` fields cap the container's network throughput in bytes per second. Set to `0` to disable limits.
+
+```json
+"uploadSpeedLimit": 10485760,
+"downloadSpeedLimit": 52428800
+```
+
+## Linux capabilities
+
+`capAdd` and `capDrop` let you grant or revoke individual Linux capabilities for the container, following the principle of least privilege.
+
+```json
+"capAdd": ["NET_ADMIN", "SYS_NICE"],
+"capDrop": ["NET_RAW", "SYS_MODULE"]
+```
+
+Common capabilities for game servers:
+
+- `SYS_NICE` — allows raising process priority (useful for real-time scheduling)
+- `NET_ADMIN` — network configuration (required for some VPN-based mods)
+- `NET_BIND_SERVICE` — binding to ports below 1024 without root
+
+## Device mapping
+
+The `devices` array passes host devices into the container using the format `host_path:container_path[:cgroup_permissions]`.
+
+```json
+"devices": [
+  "/dev/dri:/dev/dri:rwm"
+]
+```
+
+This is typically used for GPU passthrough or hardware-accelerated rendering.
+
+## GPU support
+
+| Field | Type | Description |
+|---|---|---|
+| `gpuEnabled` | boolean | Enable GPU access for this container. |
+| `gpuCount` | number | Number of GPUs to allocate. `-1` means all available. |
+| `gpuDeviceIds` | string[] | Specific GPU device IDs to assign. |
+| `gpuDriver` | string | Driver type, e.g. `"nvidia"`. |
+
+## Privileged mode
+
+<Warning>
+Enabling `privileged` mode grants the container nearly all root capabilities on the host kernel. A compromised game server process inside a privileged container can affect the host system. Only enable this when strictly required and when you fully trust the server software running inside.
+</Warning>
+
+```json
+"privileged": false
+```
+
+Most game servers do not need privileged mode. Prefer adding only the specific `capAdd` entries the server actually requires.
+
+## Rootless Docker
+
+<Note>
+If your Docker daemon runs in rootless mode (common on systems where Docker is installed per-user), the daemon container must be configured with the correct socket path. Set `DOCKER_HOST` on the daemon container and mount the rootless socket instead of `/var/run/docker.sock`.
+
+```yaml
+environment:
+  - DOCKER_HOST=unix:///run/user/1000/docker.sock
+volumes:
+  - /run/user/1000/docker.sock:/run/user/1000/docker.sock
+```
+
+Replace `1000` with your actual user ID (`id -u`).
+</Note>
+
+## Environment variables and working directory
+
+Additional environment variables can be injected into the container via the `env` field. The `workingDir` field sets the container-internal path where the instance files are mounted (default: `/data`). Set `changeWorkdir` to `true` so the process starts inside that directory.
+
+```json
+"workingDir": "/data",
+"changeWorkdir": true,
+"env": [
+  "EULA=TRUE",
+  "SERVER_PORT=25565"
+]
+```
+
+## Container labels
+
+Use the `labels` array to attach metadata to the container for use with monitoring tools or container management systems.
+
+```json
+"labels": [
+  "com.mcsmanager.instance=survival",
+  "environment=production"
+]
+```
+
+## Storage quota
+
+The `maxSpace` field limits how much disk space (in MiB) the instance working directory may use. `0` means no limit.
+
+```json
+"maxSpace": 20480
+```

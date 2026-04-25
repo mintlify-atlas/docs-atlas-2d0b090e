@@ -1,0 +1,590 @@
+---
+title: "Daemon node API endpoints — MCSManager"
+description: "Register, configure, and monitor MCSManager daemon nodes. List daemons, query system metrics, manage remote mappings, and view the panel audit log."
+---
+
+Daemon nodes (also called remote services) are the worker processes that actually host game server instances. The panel communicates with each daemon over a persistent WebSocket connection secured by an API key. All daemon management endpoints require Admin-level authentication and live under the `/service/` prefix. The panel overview endpoint (`/overview/`) also belongs here as it aggregates daemon system information.
+
+---
+
+## GET /service/remote_services_list
+
+List all registered daemon nodes with their connection metadata. This is a lightweight summary endpoint that does not include instance information.
+
+**Auth:** Admin
+
+### Response
+
+Returns an array of daemon objects.
+
+<ResponseField name="[]" type="object[]">
+  Array of registered daemon nodes.
+
+  <Expandable title="daemon object fields">
+    <ResponseField name="uuid" type="string">
+      Unique identifier of the daemon node.
+    </ResponseField>
+    <ResponseField name="ip" type="string">
+      IP address or hostname the panel uses to reach the daemon.
+    </ResponseField>
+    <ResponseField name="port" type="number">
+      Port the daemon is listening on.
+    </ResponseField>
+    <ResponseField name="prefix" type="string">
+      Optional URL path prefix used when the daemon is behind a reverse proxy.
+    </ResponseField>
+    <ResponseField name="available" type="boolean">
+      Whether the panel currently has an active connection to this daemon.
+    </ResponseField>
+    <ResponseField name="remarks" type="string">
+      Free-text label or description set by the administrator.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/service/remote_services_list" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+[
+  {
+    "uuid": "d1e2f3a4...",
+    "ip": "192.168.1.10",
+    "port": 24444,
+    "prefix": "",
+    "available": true,
+    "remarks": "Primary game node"
+  }
+]
+```
+
+---
+
+## GET /service/remote_services
+
+List all registered daemon nodes together with a summary of the instances running on each. For each daemon the panel fetches the instance overview directly from the daemon; daemons that are offline are included in the list but with an empty `instances` array.
+
+**Auth:** Admin
+
+### Response
+
+<ResponseField name="[]" type="object[]">
+  Array of daemon objects, each extended with instance data.
+
+  <Expandable title="daemon object fields">
+    <ResponseField name="uuid" type="string">
+      Unique identifier of the daemon node.
+    </ResponseField>
+    <ResponseField name="ip" type="string">
+      IP address or hostname of the daemon.
+    </ResponseField>
+    <ResponseField name="port" type="number">
+      Port the daemon is listening on.
+    </ResponseField>
+    <ResponseField name="prefix" type="string">
+      URL path prefix for reverse-proxy setups.
+    </ResponseField>
+    <ResponseField name="available" type="boolean">
+      Whether the daemon is currently reachable.
+    </ResponseField>
+    <ResponseField name="remarks" type="string">
+      Administrator-provided label for the daemon.
+    </ResponseField>
+    <ResponseField name="instances" type="object[]">
+      Array of instance summary objects from the daemon. Empty if the daemon is offline.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/service/remote_services" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /service/remote_service_instances
+
+Retrieve a paginated list of instances on a specific daemon node, with optional filtering by name, status, or tag.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node to query.
+</ParamField>
+
+<ParamField query="page" type="number" required>
+  Page number (1-indexed, minimum `1`).
+</ParamField>
+
+<ParamField query="page_size" type="number" required>
+  Number of results per page (maximum `50`).
+</ParamField>
+
+<ParamField query="instance_name" type="string">
+  Optional partial name filter applied to instance nicknames.
+</ParamField>
+
+<ParamField query="status" type="string">
+  Optional status filter. Values correspond to the instance status codes: `0` (stopped), `1` (stopping), `2` (starting), `3` (running).
+</ParamField>
+
+<ParamField query="tag" type="string">
+  Optional JSON-encoded array of tag strings to filter by (e.g., `["pvp","survival"]`).
+</ParamField>
+
+### Response
+
+<ResponseField name="page" type="number">
+  Current page number.
+</ResponseField>
+
+<ResponseField name="pageSize" type="number">
+  Results per page.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total number of matching instances on this daemon.
+</ResponseField>
+
+<ResponseField name="data" type="object[]">
+  Array of instance summary objects for the current page.
+
+  <Expandable title="instance summary fields">
+    <ResponseField name="instanceUuid" type="string">
+      Unique identifier of the instance.
+    </ResponseField>
+    <ResponseField name="nickname" type="string">
+      Display name of the instance.
+    </ResponseField>
+    <ResponseField name="status" type="number">
+      Runtime status code.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Instance type identifier.
+    </ResponseField>
+    <ResponseField name="tag" type="string[]">
+      Labels attached to the instance.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/service/remote_service_instances?daemonId=DAEMON_UUID&page=1&page_size=20&status=3" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+{
+  "page": 1,
+  "pageSize": 20,
+  "total": 4,
+  "data": [
+    {
+      "instanceUuid": "a1b2c3...",
+      "nickname": "Survival Server",
+      "status": 3,
+      "type": "minecraft/java",
+      "tag": ["survival"]
+    }
+  ]
+}
+```
+
+---
+
+## GET /service/remote_services_system
+
+Retrieve detailed system resource information from all online daemon nodes. For each reachable daemon the panel fetches the daemon's `info/overview` report. Offline daemons are skipped silently.
+
+**Auth:** Admin
+
+### Response
+
+Returns an array of system info objects, one per reachable daemon.
+
+<ResponseField name="[]" type="object[]">
+  Array of daemon system information objects.
+
+  <Expandable title="system info fields">
+    <ResponseField name="uuid" type="string">
+      Daemon UUID.
+    </ResponseField>
+    <ResponseField name="system" type="object">
+      Operating system metrics: CPU usage, memory totals, platform, uptime, load average.
+    </ResponseField>
+    <ResponseField name="instance" type="object">
+      Instance counts: total, running, stopped.
+    </ResponseField>
+    <ResponseField name="cpuMemChart" type="object[]">
+      Historical CPU and memory usage data points for the daemon.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/service/remote_services_system" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## POST /service/remote_service
+
+Register a new daemon node with the panel. The panel attempts to connect to the daemon immediately after registration using the provided credentials.
+
+**Auth:** Admin
+
+### Body Parameters
+
+<ParamField body="apiKey" type="string" required>
+  The daemon's API key. This must match the key configured on the daemon process.
+</ParamField>
+
+<ParamField body="port" type="number" required>
+  Port the daemon is listening on (default daemon port: `24444`).
+</ParamField>
+
+<ParamField body="ip" type="string" required>
+  IP address or hostname the panel uses to reach the daemon.
+</ParamField>
+
+<ParamField body="remarks" type="string" required>
+  Human-readable label for the daemon node (e.g., `"US East Node 1"`).
+</ParamField>
+
+<ParamField body="prefix" type="string">
+  Optional URL path prefix for reverse-proxy deployments (e.g., `/daemon1`).
+</ParamField>
+
+### Response
+
+Returns the UUID string assigned to the newly registered daemon.
+
+```bash
+curl -X POST "https://panel.example.com/api/service/remote_service" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "apiKey": "your-daemon-api-key",
+    "port": 24444,
+    "ip": "192.168.1.20",
+    "remarks": "Secondary game node"
+  }'
+```
+
+```json
+"d7e8f9a0b1c2..."
+```
+
+---
+
+## PUT /service/remote_service
+
+Update the connection settings of an existing daemon node. If the daemon is currently online, updated daemon-side settings (from the `setting` body field) are also pushed to the daemon process.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="uuid" type="string" required>
+  UUID of the daemon node to update.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="ip" type="string">
+  Updated IP address or hostname.
+</ParamField>
+
+<ParamField body="port" type="number">
+  Updated panel-side connection port.
+</ParamField>
+
+<ParamField body="apiKey" type="string">
+  Updated API key.
+</ParamField>
+
+<ParamField body="prefix" type="string">
+  Updated URL path prefix.
+</ParamField>
+
+<ParamField body="remarks" type="string">
+  Updated human-readable label.
+</ParamField>
+
+<ParamField body="remoteMappings" type="object[]">
+  Updated list of remote address mappings used to rewrite daemon addresses for clients (useful behind NAT or reverse proxies).
+</ParamField>
+
+<ParamField body="setting" type="object">
+  Daemon-side settings to apply directly to the daemon process (only applied when the daemon is currently online).
+
+  <Expandable title="setting fields">
+    <ParamField body="port" type="number">
+      Port the daemon process itself listens on (applied as `daemonPort` to the daemon).
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X PUT "https://panel.example.com/api/service/remote_service?uuid=DAEMON_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "ip": "192.168.1.25",
+    "port": 24444,
+    "remarks": "US East Node 1 (updated)",
+    "remoteMappings": []
+  }'
+```
+
+---
+
+## DELETE /service/remote_service
+
+Remove a daemon node registration from the panel. This disconnects the panel from the daemon and removes all stored configuration for it. Instances on that daemon remain on the daemon's filesystem but become inaccessible through the panel.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="uuid" type="string" required>
+  UUID of the daemon node to remove.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X DELETE "https://panel.example.com/api/service/remote_service?uuid=DAEMON_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /service/link_remote_service
+
+Trigger the panel to reconnect to a daemon node. Useful if a daemon has restarted and the WebSocket connection has dropped but the registration entry still exists.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="uuid" type="string" required>
+  UUID of the daemon node to reconnect to.
+</ParamField>
+
+### Response
+
+Returns `true` if the reconnect attempt was initiated successfully.
+
+```bash
+curl -X GET "https://panel.example.com/api/service/link_remote_service?uuid=DAEMON_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /overview/
+
+Retrieve a comprehensive overview of the entire panel: panel process stats, OS-level system info, security counters, time-series charts, and the aggregated status of all registered daemon nodes.
+
+**Auth:** Admin
+
+### Response
+
+<ResponseField name="version" type="string">
+  Current panel version string.
+</ResponseField>
+
+<ResponseField name="specifiedDaemonVersion" type="string">
+  The daemon version this panel build is designed to work with.
+</ResponseField>
+
+<ResponseField name="process" type="object">
+  Panel process information.
+
+  <Expandable title="process fields">
+    <ResponseField name="cpu" type="number">
+      Panel process CPU usage percentage.
+    </ResponseField>
+    <ResponseField name="memory" type="number">
+      Panel process RSS memory usage in bytes.
+    </ResponseField>
+    <ResponseField name="cwd" type="string">
+      Working directory of the panel process.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="record" type="object">
+  Panel security counters since last restart.
+
+  <Expandable title="record fields">
+    <ResponseField name="logined" type="number">
+      Total successful login count.
+    </ResponseField>
+    <ResponseField name="illegalAccess" type="number">
+      Count of blocked illegal access attempts.
+    </ResponseField>
+    <ResponseField name="banips" type="number">
+      Number of currently banned IP addresses.
+    </ResponseField>
+    <ResponseField name="loginFailed" type="number">
+      Total failed login attempts.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="system" type="object">
+  Host OS information for the machine running the panel.
+
+  <Expandable title="system fields">
+    <ResponseField name="user" type="object">
+      OS user info (`username`, `uid`, `gid`, `homedir`, `shell`).
+    </ResponseField>
+    <ResponseField name="time" type="number">
+      Current server time as a Unix timestamp in milliseconds.
+    </ResponseField>
+    <ResponseField name="totalmem" type="number">
+      Total system memory in bytes.
+    </ResponseField>
+    <ResponseField name="freemem" type="number">
+      Available system memory in bytes.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      OS type (e.g., `Linux`).
+    </ResponseField>
+    <ResponseField name="version" type="string">
+      OS version string.
+    </ResponseField>
+    <ResponseField name="node" type="string">
+      Node.js version running the panel.
+    </ResponseField>
+    <ResponseField name="hostname" type="string">
+      System hostname.
+    </ResponseField>
+    <ResponseField name="loadavg" type="number[]">
+      1-, 5-, and 15-minute load averages.
+    </ResponseField>
+    <ResponseField name="platform" type="string">
+      OS platform identifier (e.g., `linux`).
+    </ResponseField>
+    <ResponseField name="uptime" type="number">
+      System uptime in seconds.
+    </ResponseField>
+    <ResponseField name="cpu" type="number">
+      Current host CPU usage percentage.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="chart" type="object">
+  Historical time-series data for dashboard charts.
+
+  <Expandable title="chart fields">
+    <ResponseField name="system" type="object[]">
+      CPU and memory usage data points sampled over time.
+    </ResponseField>
+    <ResponseField name="request" type="object[]">
+      Panel request rate data points sampled over time.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="remoteCount" type="number">
+  Total number of registered daemon nodes.
+</ResponseField>
+
+<ResponseField name="remote" type="object[]">
+  Array of daemon node info objects (same shape as the daemon system info response), one per registered daemon.
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/overview/" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## GET /overview/operation_logs
+
+Retrieve the most recent entries from the panel's operation audit log. The log records admin and user actions such as instance creation, deletion, start/stop, file operations, and login events. Maximum 200 entries per request.
+
+**Auth:** Admin
+
+### Query Parameters
+
+<ParamField query="limit" type="number">
+  Number of log entries to return (default: `20`, maximum: `200`, minimum: `1`). Returns a 400 error if the value is out of range or not a number.
+</ParamField>
+
+### Response
+
+Returns an array of audit log entry objects in reverse chronological order.
+
+<ResponseField name="[]" type="object[]">
+  Array of audit log entries.
+
+  <Expandable title="log entry fields">
+    <ResponseField name="action" type="string">
+      The type of operation performed (e.g., `instance_start`, `instance_create`, `user_delete`, `instance_file_update`).
+    </ResponseField>
+    <ResponseField name="operator_name" type="string">
+      Username of the user who performed the action.
+    </ResponseField>
+    <ResponseField name="operator_ip" type="string">
+      IP address of the operator at the time of the action.
+    </ResponseField>
+    <ResponseField name="timestamp" type="string">
+      ISO 8601 timestamp of when the action occurred.
+    </ResponseField>
+    <ResponseField name="level" type="string">
+      Log severity level (`log`, `warning`, or `error`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/overview/operation_logs?limit=50" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+[
+  {
+    "action": "instance_start",
+    "operator_name": "admin",
+    "operator_ip": "10.0.0.1",
+    "timestamp": "2024-06-01T09:15:00.000Z",
+    "level": "log"
+  },
+  {
+    "action": "instance_kill",
+    "operator_name": "admin",
+    "operator_ip": "10.0.0.1",
+    "timestamp": "2024-06-01T09:10:00.000Z",
+    "level": "warning"
+  }
+]
+```

@@ -1,0 +1,144 @@
+---
+title: "Manage game server instances in MCSManager"
+description: "Create, configure, and control game server instances across distributed daemon nodes—with batch operations and automatic restart policies."
+---
+
+Instances are the core building blocks of MCSManager. Each instance represents a single game server process managed by a daemon node. You can start, stop, restart, and kill instances individually or in bulk, and configure lifecycle behaviors like automatic restart directly from the panel.
+
+## Instance types
+
+MCSManager supports three instance types that determine how the panel interprets your server's protocol and which additional features (such as player-count pinging) are enabled.
+
+<Tabs>
+  <Tab title="Universal">
+    The `universal` type is the default and works with any process that reads from stdin and writes to stdout. Use this for game servers that do not have specific Minecraft protocol support, or for any custom process you want MCSManager to manage.
+
+    - Suitable for any game server or long-running process
+    - No Minecraft-specific ping or player count tracking
+    - Full terminal, file manager, and scheduled task support
+  </Tab>
+  <Tab title="Minecraft Java">
+    The `minecraft/java` type activates Minecraft Java Edition-specific features. MCSManager periodically pings the server using the Java protocol to display live player counts, max players, server version, and latency in the panel.
+
+    - Automatic server ping via Minecraft Java ping protocol
+    - Live player count and version display
+    - Compatible with Vanilla, Spigot, Paper, Forge, Fabric, and similar servers
+  </Tab>
+  <Tab title="Minecraft Bedrock">
+    The `minecraft/bedrock` type is used for Minecraft Bedrock Edition servers (such as Bedrock Dedicated Server). Select this type when creating a Bedrock server instance.
+
+    - Identifies the server as a Bedrock Edition instance
+    - Use together with the correct start command for your Bedrock binary
+  </Tab>
+</Tabs>
+
+## Instance statuses
+
+Every instance has a status that reflects the current state of its process:
+
+| Status | Value | Meaning |
+|---|---|---|
+| `STOP` | `0` | The instance process is not running. |
+| `STOPPING` | `1` | A stop command has been sent; the process is shutting down. |
+| `STARTING` | `2` | The start command has been issued; the process is launching. |
+| `RUNNING` | `3` | The instance process is fully running. |
+| `BUSY` | `-1` | The instance is locked while performing an operation and cannot accept new commands. |
+
+<Note>
+  Certain configuration changes—such as changing the instance type, process type, or PTY mode—can only be made while the instance is in the `STOP` or `BUSY` status. Attempting to change them while the server is running will result in an error.
+</Note>
+
+## Creating an instance
+
+Instances must be created by an administrator. When creating an instance you choose which daemon node will host it.
+
+<Steps>
+  <Step title="Open the New Instance dialog">
+    Navigate to the **Instances** section of the panel and click **New Instance**. You will be prompted to select a daemon node to host the instance. Each daemon represents a remote machine managed by MCSManager.
+  </Step>
+  <Step title="Choose an instance type">
+    Select the instance type that matches your server software: **Universal**, **Minecraft Java**, or **Minecraft Bedrock**. The type affects which protocol features are enabled and can only be changed while the instance is stopped.
+  </Step>
+  <Step title="Set the instance name and working directory">
+    Enter a **nickname** for the instance. Set the **working directory** (`cwd`)—this is the folder on the daemon machine where the server files live and where the start command will be executed.
+  </Step>
+  <Step title="Configure the start and stop commands">
+    Enter the **start command** (`startCommand`) that launches your server process—for example, `java -Xmx2G -jar server.jar nogui`. The **stop command** (`stopCommand`) defaults to `^C` (Ctrl+C signal), but you can change it to a graceful shutdown command such as `stop` for Minecraft servers.
+  </Step>
+  <Step title="Save and start">
+    Save the instance. It will appear in `STOP` status. Click **Start** to launch it.
+  </Step>
+</Steps>
+
+## Controlling instances
+
+### Single instance operations
+
+From any instance detail page, you can perform the following operations:
+
+| Operation | Behavior |
+|---|---|
+| **Start** | Launches the server process using the configured `startCommand`. |
+| **Stop** | Sends the configured `stopCommand` to the process (default: `^C`). |
+| **Restart** | Stops and then starts the instance in sequence. |
+| **Kill** | Forcibly terminates the process immediately (equivalent to SIGKILL). Use this only when the server is unresponsive. |
+
+<Note>
+  **Kill** bypasses any graceful shutdown command and immediately destroys the process. Unsaved game data may be lost. Always prefer **Stop** unless the server is frozen.
+</Note>
+
+### Batch operations
+
+Administrators can apply operations to multiple instances at once from the instance list. Batch operations run in parallel across all selected daemon nodes.
+
+| Batch operation | API route | Description |
+|---|---|---|
+| Multi-start | `POST /instance/multi_open` | Starts all selected instances. |
+| Multi-stop | `POST /instance/multi_stop` | Sends the stop command to all selected instances. |
+| Multi-restart | `POST /instance/multi_restart` | Restarts all selected instances. |
+| Multi-kill | `POST /instance/multi_kill` | Force-kills all selected instances. |
+
+## Instance configuration fields
+
+The table below describes the main configuration fields available for each instance:
+
+| Field | Description |
+|---|---|
+| `nickname` | The display name shown in the panel. |
+| `startCommand` | The shell command used to launch the server process. |
+| `stopCommand` | The command or signal sent to stop the server (default: `^C`). |
+| `cwd` | The working directory (absolute or relative) where the server runs. |
+| `type` | Instance type: `universal`, `minecraft/java`, or `minecraft/bedrock`. |
+| `processType` | Process execution mode: `general` (standard process) or `docker` (Docker container). |
+| `tag` | An array of label strings for organizing and filtering instances. Up to 6 tags, each up to 20 characters. |
+| `ie` | Input encoding for text sent to the server process (default: `utf-8`). |
+| `oe` | Output encoding for text received from the server process (default: `utf-8`). |
+| `fileCode` | File encoding used in the file manager (default: `utf-8`). |
+
+## Auto-start and auto-restart
+
+MCSManager supports automatic lifecycle management through the `eventTask` configuration block.
+
+<Accordion title="Auto-start on panel launch">
+  When `eventTask.autoStart` is `true`, the instance will automatically start when the daemon process starts up. This is useful for ensuring your server comes back online after a machine reboot.
+
+  Enable this setting in the instance configuration under **Event Tasks → Auto Start**.
+</Accordion>
+
+<Accordion title="Auto-restart on unexpected exit">
+  When `eventTask.autoRestart` is `true`, the instance will automatically restart if the server process exits unexpectedly. You can also set a maximum number of automatic restarts with `eventTask.autoRestartMaxTimes`. A value of `-1` means unlimited restarts.
+
+  Enable this setting under **Event Tasks → Auto Restart**. If the maximum restart count is reached, the instance stays stopped and an error is logged to the terminal.
+</Accordion>
+
+<Note>
+  Auto-restart is intentionally skipped for graceful stops triggered by the panel (clicking **Stop** or sending a stop command). It only fires when the process exits on its own while the server was expected to be running.
+</Note>
+
+## Deleting an instance
+
+Only administrators can delete instances. When deleting, you can choose whether to also delete the server files on disk. Deleting an instance removes it from all user accounts that had access to it.
+
+<Warning>
+  Deleting an instance with **Delete Files** enabled permanently removes all server files from the daemon node's filesystem. This action cannot be undone.
+</Warning>

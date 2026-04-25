@@ -1,0 +1,204 @@
+---
+title: "Authenticate with the MCSManager API"
+description: "Learn how to authenticate MCSManager API requests using session cookies with CSRF tokens, or stateless API keys for programmatic access."
+---
+
+MCSManager protects its API endpoints with session-based authentication for browser clients and API key authentication for programmatic or server-to-server access. This page covers both methods, including how to handle two-factor authentication (2FA) and SSO login flows.
+
+## Method 1: Session-based login
+
+Session authentication works by establishing a server-side session via `POST /auth/login`, then using the session cookie together with a CSRF-like token on every subsequent request. All session-protected endpoints also require the `X-Requested-With: XMLHttpRequest` header to confirm the request originates from an approved client context.
+
+<Tabs>
+  <Tab title="Session login">
+
+<Steps>
+  <Step title="Post credentials to /auth/login">
+    Send your username and password as a JSON body. The panel sets a session cookie in the response.
+
+    ```bash
+    curl -c cookies.txt \
+      -X POST http://panel.example.com:23333/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"username": "admin", "password": "yourpassword"}'
+    ```
+
+    On success, the panel returns the session token as a plain string:
+
+    ```json
+    "a1b2c3d4e5f6..."
+    ```
+
+    <Note>
+      The returned string is the session token. Save it — you will pass it as the `token` query parameter on subsequent requests.
+    </Note>
+  </Step>
+
+  <Step title="Handle 2FA if required">
+    If the account has two-factor authentication enabled, the panel returns the string `"NEED_2FA"` instead of a token. Re-submit the login request with the `code` field containing the current TOTP code from your authenticator app.
+
+    ```bash
+    curl -c cookies.txt \
+      -X POST http://panel.example.com:23333/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"username": "admin", "password": "yourpassword", "code": "123456"}'
+    ```
+
+    If the code is correct, the panel responds with the session token as before.
+  </Step>
+
+  <Step title="Fetch the session token via /auth/token">
+    Alternatively, if you already have an active session cookie, you can retrieve the current token from `GET /auth/token`. This endpoint requires the `X-Requested-With: XMLHttpRequest` header.
+
+    ```bash
+    curl -b cookies.txt \
+      http://panel.example.com:23333/auth/token \
+      -H "X-Requested-With: XMLHttpRequest"
+    ```
+
+    ```json
+    "a1b2c3d4e5f6..."
+    ```
+  </Step>
+
+  <Step title="Make authenticated requests">
+    For every protected endpoint, include:
+    - The session cookie (`-b cookies.txt` in curl)
+    - The `X-Requested-With: XMLHttpRequest` header
+    - The token as a `token` query parameter
+
+    ```bash
+    curl -b cookies.txt \
+      "http://panel.example.com:23333/auth/?token=a1b2c3d4e5f6..." \
+      -H "X-Requested-With: XMLHttpRequest"
+    ```
+
+    The panel validates that the `token` query parameter matches the token stored in the session. A mismatch returns HTTP `403`.
+  </Step>
+
+  <Step title="Log out">
+    End the session by calling `GET /auth/logout`. The panel clears the session state and sets its max age to zero.
+
+    ```bash
+    curl -b cookies.txt \
+      http://panel.example.com:23333/auth/logout
+    ```
+
+    ```json
+    true
+    ```
+  </Step>
+</Steps>
+
+  </Tab>
+  <Tab title="API key">
+
+<Steps>
+  <Step title="Generate an API key">
+    Send an authenticated request to `PUT /auth/api` with `enable: true` in the body. The panel generates a new UUID-based key, stores it on your user account, and returns it.
+
+    ```bash
+    curl -b cookies.txt \
+      -X PUT http://panel.example.com:23333/auth/api \
+      -H "Content-Type: application/json" \
+      -H "X-Requested-With: XMLHttpRequest" \
+      -d '{"enable": true}' \
+      "?token=a1b2c3d4e5f6..."
+    ```
+
+    Equivalently, with the token in the URL:
+
+    ```bash
+    curl -b cookies.txt \
+      -X PUT "http://panel.example.com:23333/auth/api?token=a1b2c3d4e5f6..." \
+      -H "Content-Type: application/json" \
+      -H "X-Requested-With: XMLHttpRequest" \
+      -d '{"enable": true}'
+    ```
+
+    The response is the new API key as a plain string:
+
+    ```json
+    "9f3a1c2b4d5e6f7a8b9c0d1e2f3a4b5c"
+    ```
+
+    To revoke the key, send the same request with `enable: false`. The `apiKey` field on the account is set to an empty string.
+  </Step>
+
+  <Step title="Pass the API key on requests">
+    API key requests do not require a session cookie, CSRF token, or the `X-Requested-With` header. Pass the key either as a query parameter or in a request header.
+
+    **Query parameter** (`apikey`):
+
+    ```bash
+    curl "http://panel.example.com:23333/auth/?apikey=9f3a1c2b4d5e6f7a8b9c0d1e2f3a4b5c"
+    ```
+
+    **Request header** (`X-Request-Api-Key`):
+
+    ```bash
+    curl http://panel.example.com:23333/auth/ \
+      -H "X-Request-Api-Key: 9f3a1c2b4d5e6f7a8b9c0d1e2f3a4b5c"
+    ```
+
+    The panel checks the header first, then falls back to the query parameter. If the key does not match any user account, the request is rejected with HTTP `403`.
+  </Step>
+</Steps>
+
+  </Tab>
+</Tabs>
+
+## SSO login (OIDC / OAuth 2.0)
+
+If your panel administrator has enabled SSO, you can initiate the login flow by redirecting the user's browser to `GET /auth/sso/authorize`. The panel generates a state value, stores it in the session, and redirects to the identity provider.
+
+```bash
+# Open this URL in a browser — it redirects to the identity provider
+http://panel.example.com:23333/auth/sso/authorize
+```
+
+After the user authenticates at the identity provider, they are redirected back to `GET /auth/sso/callback`. The panel completes the token exchange and either:
+
+- Logs in the user directly if their SSO subject is already bound to a MCSManager account, or
+- Redirects the browser to the account-binding page if this is a first-time SSO login.
+
+<Note>
+  SSO is a browser-based redirect flow and cannot be replicated with plain curl commands. Use the session-based method for programmatic access.
+</Note>
+
+<Warning>
+  If `ssoOnlyMode` is enabled in panel settings, `POST /auth/login` with a username and password is disabled. You must use SSO to authenticate.
+</Warning>
+
+## IP-based login protection
+
+When `loginCheckIp` is enabled (the default), the panel tracks failed login attempts per client IP address. After more than 10 consecutive failures from the same IP, that IP is blocked from making further login attempts for 10 minutes. This applies to both `POST /auth/login` and `GET /auth/sso/authorize`.
+
+A blocked IP attempting to log in receives:
+
+```json
+"TXT_CODE_router.login.ban"
+```
+
+HTTP status `403` is returned. The block clears automatically after 10 minutes. A successful login resets the failure counter for that IP.
+
+## Permission levels and API keys
+
+The permission level of an API key request matches the permission level of the user account that owns the key. An API key belonging to a regular user (level `1`) cannot call admin-only endpoints (level `10`). The panel returns HTTP `403` in that case.
+
+| Minimum level | Who can access |
+|---|---|
+| `null` | Public — no authentication required |
+| `1` (User) | Any authenticated user or valid API key |
+| `10` (Admin) | Admin users or API keys belonging to admin accounts only |
+
+## Quick reference
+
+| Action | Method | Path | Auth required |
+|---|---|---|---|
+| Log in | `POST` | `/auth/login` | None |
+| Get session token | `GET` | `/auth/token` | Session cookie + `X-Requested-With` |
+| Log out | `GET` | `/auth/logout` | None |
+| Generate/revoke API key | `PUT` | `/auth/api` | Session (User level) |
+| Initiate SSO login | `GET` | `/auth/sso/authorize` | None |
+| Check panel status | `GET` | `/auth/status` | None |

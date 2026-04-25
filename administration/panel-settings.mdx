@@ -1,0 +1,138 @@
+---
+title: "Configure your MCSManager panel settings"
+description: "Adjust HTTP ports, gzip compression, download limits, login options, file manager access, language, and business mode from the panel Settings page."
+---
+
+The **Settings** page (accessible only to administrators) is where you configure how the MCSManager panel behaves — from the port it listens on to what regular users are allowed to do. Changes are saved immediately to the panel's configuration file. Some settings require a panel restart to take effect; those are marked below.
+
+## Network settings
+
+### HTTP port and IP binding
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| **HTTP port** | `23333` | The port the web panel listens on |
+| **HTTP IP** | *(all interfaces)* | Bind the panel to a specific IP address; leave empty to listen on all interfaces |
+
+<Warning>
+Changing the HTTP port or IP binding requires restarting the panel process for the new value to take effect. After the restart, access the panel at the new address.
+</Warning>
+
+### URL prefix
+
+Set a path prefix if the panel is served under a subdirectory (e.g., `/mcsm`). Leave empty to serve from the root path. This must match your reverse proxy configuration if you are using one.
+
+### Data transfer port
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| **Data port** | `23334` | Port used for file uploads, downloads, and streaming data between the browser and panel |
+
+<Warning>
+Changing the data transfer port requires a panel restart. Ensure any firewalls or reverse proxies allow traffic on this port.
+</Warning>
+
+## Performance settings
+
+### Gzip compression
+
+Enable **Gzip** to compress HTTP responses from the panel. This reduces bandwidth usage for users on slow connections at the cost of slightly higher CPU usage on the server.
+
+<Note>
+Gzip is disabled by default. Enable it if your panel serves users over the public internet and bandwidth is a concern.
+</Note>
+
+### Maximum simultaneous compress tasks
+
+Limits how many server-side file compression operations (e.g., creating `.zip` archives in the file manager) can run at the same time across all users.
+
+<Note>
+Default: **1**. Increase this if you have multiple users frequently compressing large files and your server has spare CPU capacity.
+</Note>
+
+### Maximum simultaneous download tasks
+
+Limits how many concurrent file download sessions the panel will serve at once.
+
+<Note>
+Default: **10**. Lower this value if downloads are consuming too much bandwidth or connection slots.
+</Note>
+
+## Security settings
+
+### Login IP check
+
+When enabled, the panel tracks failed login attempts by IP address and temporarily blocks IPs that exceed the threshold. This protects against brute-force attacks.
+
+<Note>
+Enabled by default. Disable only in controlled environments where IP-based rate limiting is handled externally (e.g., by a reverse proxy).
+</Note>
+
+### TOTP drift tolerance
+
+Controls how many 30-second time steps the panel accepts on either side of the current time when validating TOTP codes for two-factor authentication.
+
+<Note>
+Default: **0** (strict — only the current 30-second window is accepted). Set to `1` or `2` if users report valid 2FA codes being rejected due to clock drift between their device and the server.
+</Note>
+
+## Login page settings
+
+### Login page info text
+
+Enter a custom message to display on the login page. Use this for notices such as maintenance windows, acceptable-use policies, or contact information for your users.
+
+Leave this field empty to show no message.
+
+## User access settings
+
+### File manager access for regular users
+
+Controls whether users with the **User (1)** role can access the file manager for their assigned instances.
+
+<Note>
+Enabled by default. Disable this if you want to prevent regular users from browsing or modifying server files, even on instances they are assigned to.
+</Note>
+
+### Allow preset/marketplace
+
+Enables the **Application Marketplace** for instance deployment. When turned on, users can use pre-configured templates to deploy game servers in a few clicks.
+
+<Note>
+Disabled by default. Enable this to let admins (and optionally users) deploy instances from the marketplace.
+</Note>
+
+### Custom preset pack address
+
+The URL of the marketplace metadata file the panel fetches when loading the Application Marketplace.
+
+<Note>
+Default: `https://script.mcsmanager.com/market-v2.json`
+</Note>
+
+Changing this URL clears the marketplace cache immediately. Use this to point to a private or self-hosted marketplace feed.
+
+### Allow users to change Docker start command
+
+When enabled, users assigned to Docker-based instances can edit the container's start command and update command.
+
+<Note>
+Disabled by default. Enable this only if you trust your users to modify container commands safely. Incorrect commands can prevent instances from starting.
+</Note>
+
+## Language
+
+Select the display language for the panel interface. Changing the language takes effect immediately for all users; no restart is required.
+
+## Business mode
+
+Business mode integrates the panel with the MCSManager commercial hosting platform, enabling redeem-code based instance sales.
+
+| Setting | Description |
+|---------|-------------|
+| **Business mode** | Enable or disable commercial hosting features |
+| **Business ID** | Your registered business identifier from the platform |
+
+<Note>
+Business mode is disabled by default and may not be available in all regions. Enable it only if you are using the MCSManager commercial hosting platform.
+</Note>

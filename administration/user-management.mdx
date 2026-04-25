@@ -1,0 +1,114 @@
+---
+title: "Manage users and permissions in MCSManager"
+description: "Create accounts, assign roles, control instance access, manage API keys, and configure two-factor authentication for every user on your panel."
+---
+
+MCSManager uses a role-based permission system to control what each user can see and do. As an administrator, you create accounts, choose a permission level for each user, and assign them to the specific server instances they need — nothing more. This page covers every aspect of user management available from the **Users** section of the panel.
+
+## Role system
+
+Every account has a numeric permission level. The panel has four built-in roles:
+
+| Role | Level | What the user can do |
+|------|-------|----------------------|
+| **Admin** | 10 | Full panel access: manage users, daemons, settings, and all instances |
+| **User** | 1 | Access only the instances explicitly assigned to them |
+| **Guest** | 0 | Read-only access to assigned instances (no control actions) |
+| **Banned** | -1 | Cannot log in; account is preserved but blocked |
+
+<Note>
+There is only one Admin level. Any account with permission level 10 has full administrator rights across the entire panel.
+</Note>
+
+## Creating a user
+
+To add a new account, go to **Users** → **New User**.
+
+Fill in the following fields:
+
+- **Username** — must be unique across the panel
+- **Password** — must meet the password requirements (see below)
+- **Permission level** — choose Admin (10), User (1), or Guest (0)
+
+Click **Confirm** to create the account. The new user can log in immediately.
+
+### Password requirements
+
+Passwords are validated before the account is saved. A password that does not meet the requirements will be rejected with an error. Set a strong password that satisfies the panel's validation rules — the exact length and character requirements are shown in the UI during creation.
+
+## Searching and listing users
+
+Open **Users** to see a paginated list of all accounts. You can filter the list by:
+
+- **Username** — partial match search
+- **Role** — filter by a specific permission level
+
+Results are returned 10 per page by default (maximum 50 per page). Use the pagination controls to navigate through large user lists.
+
+## Assigning instances to a user
+
+After creating a user, you control which server instances they can access. Open the user's detail page and use the instance assignment panel to add or remove instances.
+
+Each assigned instance references both the daemon node and the specific instance UUID, so users on different nodes can be managed from the same place.
+
+<Tip>
+Users only see the instances you explicitly assign to them. Assigning fewer instances reduces the risk of accidental changes to servers the user shouldn't manage.
+</Tip>
+
+## Banning a user
+
+To block a user from logging in without deleting their account, edit their profile and set their permission level to **-1 (Banned)**. The account is preserved — including their assigned instances — but they cannot authenticate until you restore their permission level.
+
+This is useful when you need to temporarily suspend access without losing the user's configuration.
+
+## Deleting a user
+
+To permanently remove an account, select the user in the list and click **Delete**. You can delete multiple users at once by selecting them with the checkboxes and using the bulk delete action.
+
+<Warning>
+Deleting a user is irreversible. The account and all its settings are removed permanently. If you only need to suspend access, set the permission to **Banned (-1)** instead.
+</Warning>
+
+## API keys
+
+Each user can generate a personal API key to authenticate programmatic requests to the panel. As an admin, you can manage this setting per user from their profile page.
+
+- **Enable** — generates a new unique API key for the user
+- **Disable** — clears the key and revokes API access immediately
+
+When a new key is generated, any previously issued key is replaced. The user must update their integrations with the new key.
+
+<Note>
+API keys grant the same permissions as the user's role. An Admin-level API key has full panel access, so treat it like a password.
+</Note>
+
+## Two-factor authentication (2FA)
+
+Users can protect their accounts with time-based one-time passwords (TOTP), compatible with any standard authenticator app (such as Google Authenticator, Authy, or 1Password).
+
+### Setting up 2FA (user action)
+
+<Steps>
+  <Step title="Open account settings">
+    Click your username in the top-right corner and go to **Account Settings**.
+  </Step>
+  <Step title="Start 2FA setup">
+    Click **Enable Two-Factor Authentication**. The panel generates a QR code and secret.
+  </Step>
+  <Step title="Scan the QR code">
+    Open your authenticator app and scan the QR code, or enter the secret key manually.
+  </Step>
+  <Step title="Confirm with a TOTP code">
+    Enter the 6-digit code from your authenticator app to confirm the binding is working. 2FA is not active until this step succeeds.
+  </Step>
+</Steps>
+
+Once enabled, every login requires both the password and a valid TOTP code.
+
+### Disabling 2FA
+
+A user can disable 2FA from their account settings by providing a valid TOTP code to confirm the action. If a user loses access to their authenticator, an admin can reset the setting by editing the user's profile directly.
+
+<Note>
+TOTP code timing tolerance is controlled by the **TOTP drift tolerance** setting in **Panel Settings**. Increase it if users report valid codes being rejected due to clock skew.
+</Note>

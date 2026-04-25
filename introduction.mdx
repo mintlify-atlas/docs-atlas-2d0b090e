@@ -1,0 +1,82 @@
+---
+title: "MCSManager: Game Server Management Panel"
+description: "MCSManager is a distributed, multi-user web panel for Minecraft and Steam game servers with Docker support, granular permissions, and one-click deployment."
+---
+
+MCSManager (MCSM) is a modern, open-source web management panel that lets you deploy and control Minecraft, Palworld, Terraria, Squad, and hundreds of other game servers from a single browser-based interface. It runs on Windows, Linux, and macOS — no database required.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get MCSManager running and deploy your first game server in minutes.
+  </Card>
+  <Card title="Install on Linux" icon="linux" href="/installation/linux">
+    One-line installation script for Ubuntu, Debian, CentOS, and Arch Linux.
+  </Card>
+  <Card title="Instance Management" icon="server" href="/features/instance-management">
+    Create, start, stop, and monitor game server instances across multiple nodes.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Integrate with MCSManager programmatically using the REST API.
+  </Card>
+</CardGroup>
+
+## What is MCSManager?
+
+MCSManager uses a **distributed architecture** with two components:
+
+- **Web Panel** — The control plane running on port `23333`. Handles user accounts, authentication, and proxies requests to daemon nodes.
+- **Daemon** — The worker process running on port `24444`. Manages actual server processes, Docker containers, file systems, and terminals.
+
+You can connect multiple daemons to a single Web Panel, managing servers across many physical or virtual machines from one place.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Application Marketplace" icon="store" href="/features/application-marketplace">
+    One-click deployment of Minecraft Java/Bedrock, Palworld, Terraria, and more via the built-in marketplace.
+  </Card>
+  <Card title="Docker Integration" icon="docker" href="/advanced/docker-configuration">
+    Run game servers in isolated Docker containers with resource limits, port mapping, and volume management.
+  </Card>
+  <Card title="Multi-User Permissions" icon="users" href="/administration/user-management">
+    Admin, User, and Guest roles with per-instance access control and API key support.
+  </Card>
+  <Card title="Web Terminal" icon="terminal" href="/features/terminal">
+    Real-time PTY terminal in the browser — send commands and view live server output.
+  </Card>
+  <Card title="File Manager" icon="folder-open" href="/features/file-manager">
+    Browse, upload, download, edit, and archive server files directly from the panel.
+  </Card>
+  <Card title="Scheduled Tasks" icon="clock" href="/features/scheduled-tasks">
+    Automate server restarts, backups, and custom commands on a time or event basis.
+  </Card>
+</CardGroup>
+
+## Get started
+
+<Steps>
+  <Step title="Install MCSManager">
+    Run the one-line installer on Linux, or download the Windows release package. Both the Web Panel and Daemon are included.
+  </Step>
+  <Step title="Access the panel">
+    Open `http://<your-server-ip>:23333` in your browser. On first launch, you'll create your administrator account.
+  </Step>
+  <Step title="Deploy a game server">
+    Go to **Instances** → **New Instance** and choose a game from the Application Marketplace for automatic configuration and deployment.
+  </Step>
+  <Step title="Invite users">
+    Create additional accounts under **User Management** and assign them to specific server instances with appropriate permission levels.
+  </Step>
+</Steps>
+
+## Supported platforms
+
+MCSManager supports all major modern browsers including Chrome, Firefox, Safari, and Opera. The panel itself runs on:
+
+- **Linux** — Ubuntu, Debian, CentOS, Arch Linux (recommended for production)
+- **Windows** — Ready-to-run integrated release package
+- **macOS** — Manual installation via Node.js
+
+<Note>
+  MCSManager requires **Node.js 16.20.2 or higher**. The latest LTS version is recommended for best compatibility.
+</Note>

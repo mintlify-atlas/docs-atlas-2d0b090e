@@ -1,0 +1,168 @@
+---
+title: "Automate server tasks with scheduled jobs"
+description: "Create time-based or interval-based scheduled jobs to automatically restart, stop, or send commands to your game server instances."
+---
+
+MCSManager's scheduled task system lets you automate repetitive server operations without manual intervention. You can define jobs that run on a fixed interval or at a specific cron-style time, and each job can execute a sequence of actions such as sending a server command, restarting the instance, or waiting between steps.
+
+## How scheduled tasks work
+
+Each scheduled task is tied to a specific instance on a specific daemon node. Tasks are persisted on the daemon and survive daemon restarts. When a task fires, MCSManager executes its actions in order against the target instance.
+
+Up to **8 tasks** can be registered per instance, and each task can contain up to **10 actions**.
+
+## Task fields
+
+When creating a scheduled task, you configure the following fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | A unique name for the task within the instance. Used as the task identifier—must not contain special characters invalid for filenames. |
+| `type` | number | The scheduling mode: `1` for interval, `2` for cron expression, `3` for specify-time (see below). |
+| `time` | string | The timing value. For interval tasks, this is the number of seconds between runs. For cron tasks, this is a cron expression (e.g., `0 0 4 * * *`). |
+| `count` | number | How many times the task should run. Use `-1` for unlimited repetitions. Once `count` reaches `1`, the task automatically deletes itself after firing. |
+| `actions` | array | An ordered list of actions to execute when the task fires (see action types below). |
+
+## Scheduling modes
+
+<Tabs>
+  <Tab title="Interval (type: 1)">
+    The task fires repeatedly at a fixed time interval. The `time` field is the number of seconds between executions. The minimum interval is **3 seconds**.
+
+    **Example:** A task with `time: "3600"` and `count: -1` runs every hour indefinitely.
+
+    Interval tasks are implemented using a native timer and do not require a cron expression.
+  </Tab>
+  <Tab title="Cron expression (type: 2)">
+    The task fires according to a cron expression with second-level precision. The `time` field is a 6-part expression in the format:
+
+    ```
+    <second> <minute> <hour> <day> <month> <weekday>
+    ```
+
+    **Example:** `0 30 3 * * 1,2,3,4,5` fires at 03:30:00 on weekdays.
+
+    The first field (seconds) must be a specific number—wildcards (`*`) are not allowed in the seconds position.
+  </Tab>
+  <Tab title="Specify time (type: 3)">
+    Like cron mode, this also uses the node-schedule library with a cron expression in `time`. The distinction between type `2` and type `3` is typically used by the frontend to differentiate display modes for one-time vs. recurring cron schedules. The scheduling behavior is otherwise identical.
+  </Tab>
+</Tabs>
+
+## Action types
+
+Each entry in the `actions` array has a `type` and a `payload`:
+
+<CardGroup cols={2}>
+  <Card title="Command" icon="terminal">
+    **Type:** `command`
+
+    Sends a text command to the server's stdin (or via RCON if enabled). Only executes if the instance is in `RUNNING` status.
+
+    **Payload:** The command string to send (e.g., `say Server restarting in 5 minutes`).
+  </Card>
+  <Card title="Start" icon="play">
+    **Type:** `start`
+
+    Starts the instance. Only executes if the instance is currently stopped (`STOP` status).
+
+    **Payload:** Not used.
+  </Card>
+  <Card title="Stop" icon="stop">
+    **Type:** `stop`
+
+    Sends the stop command to the instance. Only executes if the instance is in `RUNNING` status.
+
+    **Payload:** Not used.
+  </Card>
+  <Card title="Restart" icon="rotate">
+    **Type:** `restart`
+
+    Restarts the instance. Executes if the instance is `RUNNING` or `STOP`.
+
+    **Payload:** Not used.
+  </Card>
+  <Card title="Kill" icon="xmark">
+    **Type:** `kill`
+
+    Force-kills the instance process immediately. Executes regardless of instance status.
+
+    **Payload:** Not used.
+  </Card>
+  <Card title="Delay" icon="clock">
+    **Type:** `delay`
+
+    Pauses action execution for a specified number of seconds before proceeding to the next action.
+
+    **Payload:** Number of seconds to wait (as a string, e.g., `"5"`).
+  </Card>
+</CardGroup>
+
+## Creating a scheduled task
+
+<Steps>
+  <Step title="Open the Scheduled Tasks panel">
+    Navigate to the instance detail page and select the **Scheduled Tasks** tab.
+  </Step>
+  <Step title="Click New Task">
+    Enter a name for the task. The name must not contain characters that are invalid in filenames (such as `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>`, `|`).
+  </Step>
+  <Step title="Choose a scheduling mode">
+    Select **Interval**, **Cron**, or **Specify Time** and fill in the `time` field accordingly.
+  </Step>
+  <Step title="Set the repeat count">
+    Enter the number of times the task should run, or set to `-1` for unlimited repetitions. A one-time task uses `count: 1`.
+  </Step>
+  <Step title="Add actions">
+    Add one or more actions in the order they should execute. You can mix action types—for example, send a warning command, add a delay, then restart.
+  </Step>
+  <Step title="Save the task">
+    Save the task. It is immediately registered on the daemon and begins scheduling according to the configured timing.
+  </Step>
+</Steps>
+
+## Viewing and deleting tasks
+
+The `GET /protected_schedule/` endpoint returns the list of all scheduled tasks for an instance. Each task shows its name, type, timing, action list, and remaining count.
+
+To delete a task, send a `DELETE /protected_schedule/` request with the `task_name` query parameter. Deletion cancels the underlying timer or cron job immediately.
+
+## Use case examples
+
+<Accordion title="Daily server restart at 4:00 AM">
+  Create a task with:
+  - **Type:** `2` (cron)
+  - **Time:** `0 0 4 * * *`
+  - **Count:** `-1` (runs every day)
+  - **Actions:**
+    1. `command` → `say Server restarting in 60 seconds`
+    2. `delay` → `55`
+    3. `command` → `say Restarting now!`
+    4. `restart`
+</Accordion>
+
+<Accordion title="Hourly backup command">
+  Create a task with:
+  - **Type:** `1` (interval)
+  - **Time:** `3600` (every 3600 seconds = 1 hour)
+  - **Count:** `-1`
+  - **Actions:**
+    1. `command` → your backup trigger command (e.g., a plugin command like `/backup start`)
+</Accordion>
+
+<Accordion title="One-time delayed restart">
+  Create a task with:
+  - **Type:** `1` (interval)
+  - **Time:** `300` (fires after 300 seconds = 5 minutes)
+  - **Count:** `1` (fires once and self-deletes)
+  - **Actions:**
+    1. `command` → `say Restarting in 5 minutes`
+    2. `delay` → `240`
+    3. `command` → `say Restarting in 1 minute`
+    4. `delay` → `55`
+    5. `restart`
+</Accordion>
+
+<Note>
+  If the target instance is deleted while a task is still registered, the task will automatically remove itself the next time it fires and finds no instance to act on.
+</Note>

@@ -1,0 +1,309 @@
+---
+title: "Scheduled task API endpoints — MCSManager"
+description: "Create, list, and delete scheduled tasks for MCSManager instances. Automate server commands and lifecycle events on cron schedules or fixed intervals."
+---
+
+The Schedule API lets you automate recurring actions against a game server instance — such as sending a warning message before a restart, triggering a backup, or gracefully stopping the server on a timed cycle. All schedule endpoints live under the `/protected_schedule/` prefix.
+
+A middleware layer enforces instance access before any handler runs: the authenticated user must have been granted access to the specified instance identified by `daemonId` and `uuid`. All three endpoints require at minimum a regular User session.
+
+---
+
+## Scheduled task object shape
+
+Understanding the task object is useful before exploring the individual endpoints.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | Unique name for the task within the instance. Used as an identifier for deletion. Must not contain filesystem-special characters. |
+| `count` | `number` | How many times the task runs. Use `-1` for unlimited repetitions, or any positive integer for a fixed number of executions. |
+| `time` | `string` | Schedule expression. Interpreted as a cron expression (e.g., `0 4 * * *` = 4 AM daily) or as an interval in seconds (e.g., `3600` = every hour). |
+| `type` | `number` | Schedule type. `1` = cron expression, `2` = interval in seconds. |
+| `actions` | `object[]` | Ordered list of actions to execute when the task fires. See the action object shape below. |
+
+### Action object shape
+
+Each entry in `actions` describes a single step the daemon executes when the schedule triggers.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | `string` | The kind of action. `"command"` sends a string to the instance's stdin. `"lifecycle"` triggers a built-in lifecycle event. |
+| `payload` | `string` | For `"command"` actions: the command string to send (e.g., `say Server restarting in 1 minute`). For `"lifecycle"` actions: the event name (`"start"`, `"stop"`, `"restart"`, `"kill"`). |
+
+Actions are executed in array order. For example, a restart task might first send a warning command, wait (if a delay action type is available), then send a stop command.
+
+---
+
+## GET /protected_schedule/
+
+List all scheduled tasks configured for a specific instance. Returns the full task object for each schedule, including its current execution count state.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance whose scheduled tasks to list.
+</ParamField>
+
+### Response
+
+Returns an array of task objects.
+
+<ResponseField name="[]" type="object[]">
+  Array of scheduled task objects configured for the instance.
+
+  <Expandable title="task object fields">
+    <ResponseField name="name" type="string">
+      Unique task name (used as the deletion key).
+    </ResponseField>
+    <ResponseField name="count" type="number">
+      Remaining execution count. `-1` = unlimited.
+    </ResponseField>
+    <ResponseField name="time" type="string">
+      Schedule expression (cron string or interval in seconds).
+    </ResponseField>
+    <ResponseField name="type" type="number">
+      Schedule type: `1` = cron, `2` = interval.
+    </ResponseField>
+    <ResponseField name="actions" type="object[]">
+      Ordered list of action objects to execute on each trigger.
+
+      <Expandable title="action fields">
+        <ResponseField name="type" type="string">
+          Action type: `"command"` or `"lifecycle"`.
+        </ResponseField>
+        <ResponseField name="payload" type="string">
+          Command string or lifecycle event name.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+```bash
+curl -X GET "https://panel.example.com/api/protected_schedule/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+```json
+[
+  {
+    "name": "daily-restart",
+    "count": -1,
+    "time": "0 4 * * *",
+    "type": 1,
+    "actions": [
+      { "type": "command", "payload": "say Server restarting in 60 seconds!" },
+      { "type": "lifecycle", "payload": "restart" }
+    ]
+  },
+  {
+    "name": "hourly-save",
+    "count": -1,
+    "time": "3600",
+    "type": 2,
+    "actions": [
+      { "type": "command", "payload": "save-all" }
+    ]
+  }
+]
+```
+
+---
+
+## POST /protected_schedule/
+
+Create a new scheduled task for a specific instance. The task is registered with the daemon immediately and begins executing on the defined schedule. Task names must not contain characters that are invalid in filenames (such as `/`, `\`, `:`, `*`, `?`, `"`, `<`, `>`, `|`).
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance on which to create the task.
+</ParamField>
+
+### Body Parameters
+
+<ParamField body="name" type="string" required>
+  Unique name for the task. Acts as the task's primary identifier. Cannot contain filesystem-special characters.
+</ParamField>
+
+<ParamField body="count" type="number" required>
+  How many times the task should execute. Use `-1` for unlimited repetitions.
+</ParamField>
+
+<ParamField body="time" type="string" required>
+  Schedule expression. A valid cron string when `type` is `1` (e.g., `0 4 * * *`), or an interval in seconds when `type` is `2` (e.g., `3600`).
+</ParamField>
+
+<ParamField body="type" type="number" required>
+  Schedule type: `1` = cron expression, `2` = interval in seconds.
+</ParamField>
+
+<ParamField body="actions" type="object[]" required>
+  Ordered list of actions to execute when the schedule fires.
+
+  <Expandable title="action object fields">
+    <ParamField body="type" type="string" required>
+      Action type. Use `"command"` to send a string to the instance's stdin, or `"lifecycle"` to trigger a server lifecycle event.
+    </ParamField>
+    <ParamField body="payload" type="string" required>
+      For `"command"`: the command text to send (e.g., `save-all`).  
+      For `"lifecycle"`: the event name — one of `"start"`, `"stop"`, `"restart"`, or `"kill"`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+# Create a daily restart task at 4:00 AM with a warning message
+curl -X POST "https://panel.example.com/api/protected_schedule/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "name": "daily-restart",
+    "count": -1,
+    "time": "0 4 * * *",
+    "type": 1,
+    "actions": [
+      { "type": "command", "payload": "say Server restarting in 60 seconds!" },
+      { "type": "lifecycle", "payload": "restart" }
+    ]
+  }'
+```
+
+```bash
+# Create an interval task that saves the world every 30 minutes
+curl -X POST "https://panel.example.com/api/protected_schedule/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "name": "auto-save",
+    "count": -1,
+    "time": "1800",
+    "type": 2,
+    "actions": [
+      { "type": "command", "payload": "save-all" }
+    ]
+  }'
+```
+
+```bash
+# Create a one-shot task that stops the server once
+curl -X POST "https://panel.example.com/api/protected_schedule/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID" \
+  -H "Content-Type: application/json" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION" \
+  -d '{
+    "name": "one-time-stop",
+    "count": 1,
+    "time": "30 22 * * 5",
+    "type": 1,
+    "actions": [
+      { "type": "command", "payload": "say Server going offline for maintenance!" },
+      { "type": "lifecycle", "payload": "stop" }
+    ]
+  }'
+```
+
+---
+
+## DELETE /protected_schedule/
+
+Delete a scheduled task by name from a specific instance. The task is immediately unregistered from the daemon and will no longer execute.
+
+**Auth:** User (must have instance access)
+
+### Query Parameters
+
+<ParamField query="daemonId" type="string" required>
+  UUID of the daemon node hosting the instance.
+</ParamField>
+
+<ParamField query="uuid" type="string" required>
+  UUID of the instance from which to delete the task.
+</ParamField>
+
+<ParamField query="task_name" type="string" required>
+  The exact name of the task to delete. This must match the `name` field used when the task was created.
+</ParamField>
+
+### Response
+
+Returns `true` on success.
+
+```bash
+curl -X DELETE "https://panel.example.com/api/protected_schedule/?daemonId=DAEMON_UUID&uuid=INSTANCE_UUID&task_name=daily-restart" \
+  -H "X-Requested-With: XMLHttpRequest" \
+  -H "Cookie: session=YOUR_SESSION"
+```
+
+---
+
+## Common patterns
+
+### Announcing then restarting
+
+A reliable restart pattern sends a warning to players before triggering the lifecycle event:
+
+```json
+{
+  "name": "warned-restart",
+  "count": -1,
+  "time": "0 6 * * *",
+  "type": 1,
+  "actions": [
+    { "type": "command", "payload": "say [Server] Restarting at 6 AM. See you soon!" },
+    { "type": "lifecycle", "payload": "restart" }
+  ]
+}
+```
+
+### Periodic world backup via command
+
+For servers that support a backup command natively, use a command action:
+
+```json
+{
+  "name": "world-backup",
+  "count": -1,
+  "time": "0 */6 * * *",
+  "type": 1,
+  "actions": [
+    { "type": "command", "payload": "backup start" }
+  ]
+}
+```
+
+### Auto-stop at a specific time (once)
+
+Set `count` to `1` for a task that fires exactly once:
+
+```json
+{
+  "name": "maintenance-stop",
+  "count": 1,
+  "time": "0 2 15 6 *",
+  "type": 1,
+  "actions": [
+    { "type": "command", "payload": "say Maintenance window starting now." },
+    { "type": "lifecycle", "payload": "stop" }
+  ]
+}
+```

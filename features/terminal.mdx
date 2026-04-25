@@ -1,0 +1,93 @@
+---
+title: "Real-time web terminal for game servers"
+description: "View live server output and send commands through the browser-based PTY terminal with configurable encoding, colors, and RCON support."
+---
+
+MCSManager provides a real-time web terminal for every instance. The terminal streams live output from the server process to your browser and lets you send commands directly to the running server—no SSH client required. Both PTY (pseudo-terminal) mode and standard piped I/O mode are supported depending on your configuration.
+
+## PTY terminal mode
+
+By default, instances run in PTY mode (`terminalOption.pty: true`). A PTY (pseudo-terminal) emulates a real terminal device, which means:
+
+- Programs that check for an interactive terminal behave correctly
+- ANSI color codes and cursor movement sequences are interpreted by the browser terminal
+- The terminal window size is communicated to the server process and resizes dynamically as connected browser clients resize their windows
+
+When PTY mode is enabled, MCSManager selects the `PtyStartCommand` implementation to launch the process, which wraps the server in a pseudo-terminal device.
+
+When PTY mode is disabled, the process is launched via standard piped I/O (`GeneralStartCommand`). In this mode, color sequences are not interpreted and the terminal behaves like a raw stream.
+
+<Note>
+  PTY mode can only be changed while the instance is stopped. Changing this setting while the server is running will result in an error.
+</Note>
+
+## Terminal display options
+
+The following settings control how the terminal renders output. They are stored in the `terminalOption` block of the instance configuration.
+
+| Setting | Field | Default | Description |
+|---|---|---|---|
+| Color support | `haveColor` | `false` | When enabled, ANSI color escape sequences in the server output are rendered as colors in the terminal. |
+| PTY mode | `pty` | `true` | Enables PTY (pseudo-terminal) mode for interactive terminal behavior. |
+| Terminal width | `ptyWindowCol` | `164` | The number of columns (character width) of the PTY window. |
+| Terminal height | `ptyWindowRow` | `40` | The number of rows (line height) of the PTY window. |
+
+When multiple browser clients are connected to the same instance terminal simultaneously, MCSManager computes the effective terminal size as the minimum width and height across all connected viewers. This prevents display artifacts for clients with smaller windows.
+
+## Viewing server output
+
+The terminal displays the live output stream from the server process. Output is buffered in a circular buffer on the daemon side and pushed to connected clients at regular intervals (approximately every 50 ms).
+
+You can also retrieve a snapshot of recent output via the `GET /protected_instance/outputlog` API endpoint. An optional `size` query parameter (in bytes or KB, e.g., `size=64kb`) limits the response to the most recent portion of the output log.
+
+## Sending commands
+
+You can send a command to a running server process in two ways:
+
+1. **Browser terminal input** — type a command in the terminal and press Enter. Commands are transmitted over a WebSocket stream channel.
+2. **API endpoint** — send a `GET` or `POST` to `/protected_instance/command` with the `command` query parameter. This is available as a REST API for automation use cases.
+
+Commands are only delivered if the instance is in `RUNNING` status. The command is written to the process's stdin (or sent via RCON if RCON mode is enabled).
+
+## Character encoding
+
+MCSManager handles character encoding separately for input and output to support servers that use non-UTF-8 encodings:
+
+| Setting | Field | Default | Description |
+|---|---|---|---|
+| Input encoding | `ie` | `utf-8` | Encoding applied to text sent **to** the server process via stdin. |
+| Output encoding | `oe` | `utf-8` | Encoding applied to text received **from** the server process. |
+| File encoding | `fileCode` | `utf-8` | Default encoding used when reading and writing files in the file manager. |
+
+<Note>
+  When PTY mode is enabled, output encoding is always treated as UTF-8 regardless of the `oe` setting, because PTY devices produce UTF-8 output by default.
+</Note>
+
+You can also configure the line ending format with `crlf`: `1` for Unix-style `\n` (default on Linux/macOS), and `2` for Windows-style `\r\n`.
+
+## RCON support
+
+For game servers that support the Source RCON protocol (common in Steam-based games and some Minecraft setups), MCSManager can route terminal commands through RCON instead of stdin.
+
+<Accordion title="Enabling RCON">
+  Configure RCON in the instance settings under **Terminal → RCON**:
+
+  | Setting | Field | Description |
+  |---|---|---|
+  | Enable RCON | `enableRcon` | Enables RCON mode. Commands typed in the terminal are sent via RCON. |
+  | RCON host | `rconIp` | The IP address of the RCON server (leave blank to use `127.0.0.1`). |
+  | RCON port | `rconPort` | The TCP port your server listens on for RCON connections. |
+  | RCON password | `rconPassword` | The password configured in your server for RCON authentication. |
+
+  When RCON is enabled, MCSManager replaces the default `GeneralSendCommand` with `RconCommand`. All commands sent through the terminal or the `/protected_instance/command` API are transmitted over the RCON TCP connection rather than stdin.
+
+  RCON can only be enabled or disabled while the instance is stopped.
+</Accordion>
+
+<Warning>
+  RCON transmits commands and passwords in plaintext unless your network is secured. Only enable RCON when the daemon and your game server are on a trusted private network.
+</Warning>
+
+## Stream channel (WebSocket)
+
+The live terminal connection uses a dedicated WebSocket stream channel between your browser and the daemon. To establish this connection, the panel requests a temporary one-time password from the `POST /protected_instance/stream_channel` endpoint and uses it to authenticate directly with the daemon's WebSocket interface. This session-based mechanism means the connection is scoped to a single browser session and does not persist across page reloads.
